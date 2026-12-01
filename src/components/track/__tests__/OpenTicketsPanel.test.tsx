@@ -159,7 +159,7 @@ describe('OpenTicketsPanel', () => {
     expect(records[0]?.ticketId).toBe('ticket-postmortem');
   });
 
-  it('fails closed when live game ids are missing', async () => {
+  it('requests verified progress and rejects a successful demo envelope', async () => {
     saveTrackedTicket({
       ticketId: 'ticket-coverage',
       createdAt: new Date().toISOString(),
@@ -185,6 +185,7 @@ describe('OpenTicketsPanel', () => {
       ok: true,
       json: async () => ({
         ok: true,
+        provenance: { mode: 'demo' },
         data: {
           updates: {
             'leg-1': { currentValue: 6.2, liveMargin: 11, elapsedGameMinutes: 18, quarter: 2 }
@@ -203,7 +204,10 @@ describe('OpenTicketsPanel', () => {
     Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
     render(<OpenTicketsPanel mode="live" />);
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/api/live/tickets',
+      expect.objectContaining({ body: expect.stringContaining('"mode":"live"') }),
+    ));
     expect(screen.getByText('No open tickets')).toBeTruthy();
     expect(screen.queryByText('Partial live coverage')).toBeNull();
   });
