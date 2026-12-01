@@ -267,7 +267,6 @@ export function ResearchBetsHome() {
   const selectedCount = slip.length;
   const games = payload?.games ?? 0;
   const qualified = payload?.ideas.length ?? 0;
-  const displayDate = payload?.date ?? nervous.date;
 
   return (
     <main className="min-h-screen overflow-x-hidden bg-[#03060a] text-white">
@@ -305,13 +304,12 @@ export function ResearchBetsHome() {
               <div className="text-[9px] uppercase tracking-[0.2em] text-slate-600">Decision intelligence</div>
             </div>
           </div>
-          <div className="flex items-center gap-2 rounded-full border border-white/[0.07] bg-white/[0.025] px-3 py-2 text-[10px] text-slate-400 backdrop-blur-xl">
-            <span className="relative flex h-2 w-2">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-300 opacity-50" />
-              <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-300" />
-            </span>
-            NFL · {displayDate}
-          </div>
+          {process.env.NEXT_PUBLIC_RESEARCHBETS_BASE_PATH && (
+            <a href="/"
+              className="inline-flex min-h-11 items-center rounded-lg border border-white/15 px-3 text-xs text-slate-200">
+              Bender BTC &amp; SPY
+            </a>
+          )}
         </header>
 
         <TodayGamesExplorer onExploreIdeas={() => setIdeasRequested(true)} />

@@ -8,6 +8,7 @@ import type { TodayGame, TodayPayload } from '@/src/core/today/types';
 
 type SupportedSport = 'NBA' | 'NFL' | 'NHL' | 'MLB' | 'UFC';
 type SportState = { pending: boolean; payload?: TodayPayload; error?: string };
+const BASE_PATH = process.env.NEXT_PUBLIC_RESEARCHBETS_BASE_PATH ?? '';
 const SPORTS: SupportedSport[] = ['NBA', 'NFL', 'NHL', 'MLB', 'UFC'];
 export function localCalendarDate(timeZone: string, now = new Date()): string {
   const parts = new Intl.DateTimeFormat('en-US', {
@@ -61,8 +62,7 @@ export function TodayGamesExplorer({ onExploreIdeas }: { onExploreIdeas: () => v
     const controller = new AbortController();
     setCurrent({ pending: true });
     const params = new URLSearchParams({ sport: active, date, tz: timeZone });
-    const basePath = process.env.NEXT_PUBLIC_RESEARCHBETS_BASE_PATH ?? '';
-    fetch(`${basePath}/api/sports/slate?${params}`, { signal: controller.signal })
+    fetch(`${BASE_PATH}/api/sports/slate?${params}`, { signal: controller.signal })
       .then(async (response) => {
         const body = await response.json() as { ok?: boolean; data?: TodayPayload; reason?: string };
         if (!response.ok || !body.ok || !body.data) {
@@ -86,11 +86,11 @@ export function TodayGamesExplorer({ onExploreIdeas }: { onExploreIdeas: () => v
   return (
     <section className="mt-5 space-y-4" aria-label="ResearchBets start and today's sports">
       <div className="grid gap-3 sm:grid-cols-2">
-        <Link href={nervous.toHref('/ingest', { entry: 'bender' })}
+        <a href={`${BASE_PATH}${nervous.toHref('/ingest', { entry: 'bender' })}`}
           className="rounded-2xl border border-cyan-400/40 bg-cyan-400/10 p-5 transition hover:border-cyan-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300">
           <h2 className="mt-2 text-2xl font-semibold text-white">Analyze My Screenshot</h2>
           <p className="mt-2 text-sm leading-6 text-slate-300">Upload a sportsbook screenshot. Review every readable selection before Ticket X-Ray.</p>
-        </Link>
+        </a>
         <a href="#todays-games"
           className="rounded-2xl border border-white/15 bg-white/[.045] p-5 transition hover:border-white/30 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
           <h2 className="mt-2 text-2xl font-semibold text-white">Explore Today’s Games</h2>
@@ -130,7 +130,7 @@ export function TodayGamesExplorer({ onExploreIdeas }: { onExploreIdeas: () => v
                 <p className="mt-1 text-[10px] text-slate-400">
                   Schedule: {game.provenance || 'Provider'} · checked {timeLabel(game.lastUpdated, timeZone)}
                 </p>
-                <Link href={nervous.toHref('/today', { sport: active, date, tz: timeZone, mode: 'live' })}
+                <Link prefetch={false} href={nervous.toHref('/today', { sport: active, date, tz: timeZone, mode: 'live' })}
                   className="mt-3 inline-flex rounded-lg border border-cyan-400/20 px-3 py-1.5 text-xs text-cyan-200">
                   Research {active} board
                 </Link>
@@ -148,7 +148,7 @@ export function TodayGamesExplorer({ onExploreIdeas }: { onExploreIdeas: () => v
           </div>
         )}
         <div className="mt-4 flex flex-wrap items-center gap-3 text-xs">
-          <Link href={nervous.toHref('/today', { sport: active, tz: timeZone, date, mode: 'live' })}
+          <Link prefetch={false} href={nervous.toHref('/today', { sport: active, tz: timeZone, date, mode: 'live' })}
             className="font-semibold text-cyan-200 hover:underline">Open {active} research board</Link>
           {active === 'NFL' ? <a href="#research-ideas" onClick={onExploreIdeas} className="text-slate-300 hover:underline">See NFL ticket ideas</a> : (
             <span className="text-slate-500">Automatic priced ticket ideas are currently NFL-only.</span>
