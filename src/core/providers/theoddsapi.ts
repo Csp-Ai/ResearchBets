@@ -11,6 +11,7 @@ import type { LineWatcherResult, PlatformLine } from '../../agents/live/types';
 export type ProviderHttpError = Error & {
   status?: number;
   statusCode?: number;
+  retryAfterMs?: number;
   url?: string;
   provider?: string;
   host?: string;
@@ -156,7 +157,13 @@ export const fetchJsonOrThrow = async <T>(url: string, init?: RequestInit): Prom
   if (!response.ok) {
     const recovered = await trySplitMarketFallback<T>(url, init);
     if (recovered !== null) return recovered;
-    throw toProviderHttpError({ status: response.status, url, bodyText: text });
+    const error = toProviderHttpError({ status: response.status, url, bodyText: text });
+    const retryAfter = response.headers.get('Retry-After')?.trim();
+    if (retryAfter) {
+      const delay = /^\d+$/.test(retryAfter) ? Number(retryAfter) * 1000 : Date.parse(retryAfter) - Date.now();
+      if (Number.isFinite(delay)) error.retryAfterMs = Math.max(delay, 0);
+    }
+    throw error;
   }
   return parseJson<T>(text);
 };
@@ -312,8 +319,9 @@ export const createTheOddsApiProvider = (options: TheOddsApiOptions = {}) => {
       const events = await fetchJsonOrThrow<OddsEvent[]>(url.toString(), input.fresh
         ? { cache: 'no-store', signal: AbortSignal.timeout(5_000) }
         : undefined);
+      if (!Array.isArray(events)) throw new Error('odds_invalid_event_schedule');
       return {
-        events: Array.isArray(events) ? events : [],
+        events,
         provenance: buildProvenance([{ provider: SOURCE, url: url.toString(), retrievedAt: new Date().toISOString() }])
       };
     },

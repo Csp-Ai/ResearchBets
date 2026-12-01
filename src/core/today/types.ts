@@ -106,7 +106,7 @@ export type TodayPropKey = {
 export type TodayGame = {
   id: string;
   league: TodayLeague;
-  status: 'live' | 'upcoming';
+  status: 'live' | 'upcoming' | 'status_unavailable';
   startTime: string;
   /** Provider event kickoff timestamp (UTC ISO); startTime remains local display text. */
   startTimeISO?: string;
@@ -190,3 +190,16 @@ export type TodayPayload = {
     headlineMatchup?: string;
   };
 };
+
+export function unavailableToday(): TodayPayload {
+  const generatedAt = new Date().toISOString();
+  return {
+    mode: 'live',
+    reason: 'provider_unavailable',
+    generatedAt,
+    provenance: { mode: 'live', reason: 'provider_unavailable', generatedAt },
+    leagues: [],
+    games: [],
+    board: [],
+  };
+}

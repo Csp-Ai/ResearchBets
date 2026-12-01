@@ -4,11 +4,5 @@
     "app/api/cron/settle-bets/route.ts": {
       "maxDuration": 30
     }
-  },
-  "crons": [
-    {
-      "path": "/api/today/warm",
-      "schedule": "0 14 * * *"
-    }
-  ]
+  }
 }

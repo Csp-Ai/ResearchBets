@@ -30,9 +30,9 @@ describe('date-aware verified sports discovery', () => {
   it('uses the America/Phoenix calendar date at UTC midnight boundaries', () => {
     expect(localCalendarDate('America/Phoenix', new Date('2026-11-22T02:00:00Z'))).toBe('2026-11-21');
   });
-  it('never treats demo or cached games as currently verified live observations', () => {
+  it('excludes demo games and accepts eligible cached provider schedules', () => {
     expect(verifiedGames(payload('demo'), formatted)).toEqual([]);
-    expect(verifiedGames(payload('cache'), formatted)).toEqual([]);
+    expect(verifiedGames(payload('cache'), formatted).map((game) => game.id)).toEqual(['verified']);
   });
   it('excludes games that belong to another calendar day', () => {
     expect(verifiedGames(payload(), formatted).map((game) => game.id)).toEqual(['verified']);

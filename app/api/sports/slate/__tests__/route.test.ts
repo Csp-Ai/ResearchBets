@@ -7,6 +7,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-11-21T20:00:00Z'));
   vi.resetModules();
   vi.clearAllMocks();
+  vi.doMock('next/cache', () => ({ unstable_cache: (callback: unknown) => callback }));
   vi.doMock('@/src/core/env/read.server', () => ({ resolveWithAliases: () => 'test-key' }));
   vi.doMock('@/src/core/providers/registry.server', () => ({
     getProviderRegistry: () => ({
@@ -49,6 +50,28 @@ describe('provider-backed schedule-only sports API', () => {
     expect(body.ok).toBe(true);
     expect(body.data.board).toEqual([]);
     expect(body.data.mode).toBe('live');
+  });
+
+  it('coalesces concurrent discovery across viewer timezones', async () => {
+    fetchEvents.mockResolvedValueOnce({ events: [] });
+    const { GET } = await import('../route');
+    const [phoenix, utc] = await Promise.all([
+      GET(new Request('http://localhost/api/sports/slate?sport=NBA&tz=America/Phoenix')),
+      GET(new Request('http://localhost/api/sports/slate?sport=NBA&tz=UTC')),
+    ]);
+    expect(phoenix.status).toBe(200);
+    expect(utc.status).toBe(200);
+    expect(fetchEvents).toHaveBeenCalledTimes(1);
+  });
+
+  it('honors provider cooldown across sports', async () => {
+    fetchEvents.mockRejectedValueOnce(Object.assign(new Error('throttled'), {
+      status: 429, retryAfterMs: 120_000,
+    }));
+    const { GET } = await import('../route');
+    expect((await GET(new Request('http://localhost/api/sports/slate?sport=NBA'))).status).toBe(503);
+    expect((await GET(new Request('http://localhost/api/sports/slate?sport=MLB'))).status).toBe(503);
+    expect(fetchEvents).toHaveBeenCalledTimes(1);
   });
 
   it('never converts missing provider coverage into demo fixtures', async () => {

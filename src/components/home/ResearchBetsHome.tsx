@@ -194,11 +194,13 @@ export function ResearchBetsHome() {
   const nervous = useNervousSystem();
   const { slip, addLeg, removeLeg, setSlip } = useDraftSlip();
   const [payload, setPayload] = useState<IdeasPayload>();
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [ideasRequested, setIdeasRequested] = useState(false);
   const [failed, setFailed] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>('balanced');
 
   useEffect(() => {
+    if (!ideasRequested) return;
     const controller = new AbortController();
 
     setLoading(true);
@@ -216,10 +218,12 @@ export function ResearchBetsHome() {
       .catch((error) => {
         if ((error as Error).name !== 'AbortError') setFailed(true);
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
 
     return () => controller.abort();
-  }, [nervous.date, nervous.tz]);
+  }, [ideasRequested, nervous.date, nervous.tz]);
 
   const sortedIdeas = useMemo(() => {
     const rows = payload?.ideas ?? [];
@@ -310,7 +314,7 @@ export function ResearchBetsHome() {
           </div>
         </header>
 
-        <TodayGamesExplorer />
+        <TodayGamesExplorer onExploreIdeas={() => setIdeasRequested(true)} />
 
         <section id="research-ideas" className="relative mt-5 overflow-hidden rounded-[32px] border border-white/[0.07] bg-[linear-gradient(145deg,rgba(12,18,29,.9),rgba(5,8,13,.94))] px-5 py-7 shadow-[0_35px_120px_rgba(0,0,0,.45)] sm:px-8 sm:py-10">
           <SacredGeometry />
@@ -323,7 +327,7 @@ export function ResearchBetsHome() {
             </div>
 
             <h1 className="mt-4 max-w-3xl text-[42px] font-semibold leading-[0.94] tracking-[-0.062em] sm:text-[64px] lg:text-[76px]">
-              {loading ? 'Scanning the NFL board.' : games === 0 ? 'No live NFL slate yet.' : `I scanned ${games} games.`}
+              {!ideasRequested ? 'Explore NFL markets.' : loading ? 'Scanning the NFL board.' : games === 0 ? 'No live NFL slate yet.' : `I scanned ${games} games.`}
               <span className="block bg-gradient-to-r from-white via-cyan-100 to-slate-400 bg-clip-text text-transparent">
                 {games === 0 && !loading ? 'Your sportsbook ticket still works.' : 'Explore NFL markets backed by available data.'}
               </span>
@@ -334,6 +338,13 @@ export function ResearchBetsHome() {
                 ? 'Paste or scan any sportsbook ticket. ResearchBets will identify the legs, map the dependencies, and show what to repair before you lock it.'
                 : 'NFL ideas use the existing market-data provider and the canonical DraftSlipStore. Quotes and injury context must be verified before acting.'}
             </p>
+
+            {!ideasRequested && (
+              <button type="button" onClick={() => setIdeasRequested(true)}
+                className="mt-6 rounded-lg border border-cyan-400/30 px-4 py-2 text-sm text-cyan-100">
+                Load NFL ticket ideas
+              </button>
+            )}
 
             <div className="mt-6 flex flex-wrap gap-2 text-[10px] text-slate-500">
               <span className="rounded-full border border-white/[0.07] bg-black/20 px-3 py-2">{games} games scanned</span>

@@ -16,7 +16,7 @@ import { createDemoTodayPayload } from '@/src/core/today/demoToday';
 import type { TodayPayload } from '@/src/core/today/types';
 import { buildCanonicalBoard, buildTopSpotScouts } from '@/src/core/today/boardModel';
 import { deriveEvidenceTexture } from '@/src/core/today/evidenceTexture';
-import type { NormalizedToday } from '@/src/core/today/normalize';
+import { unavailableToday } from '@/src/core/today/types';
 
 import { TopSpotsPanel } from './TopSpotsPanel';
 import type { LeagueFilter } from './types';
@@ -48,25 +48,9 @@ type StagedLegContext = {
 
 const FILTERS: LeagueFilter[] = ['All', 'NBA', 'NFL', 'MLB', 'Soccer', 'UFC', 'NHL'];
 
-function normalizedToTodayPayload(normalized: NormalizedToday): TodayPayload {
-  const demo = createDemoTodayPayload();
-  return {
-    ...demo,
-    mode: normalized.mode,
-    generatedAt: normalized.generatedAt ?? demo.generatedAt,
-    reason: normalized.reason,
-    provenance: normalized.provenance,
-    status: normalized.status,
-    nextAvailableStartTime: normalized.nextAvailableStartTime,
-    providerHealth: normalized.providerHealth as TodayPayload['providerHealth'],
-    games: demo.games,
-    board: normalized.board
-  };
-}
-
 export function TodayPageClient({ initialPayload }: { initialPayload?: TodayPayload }) {
   const router = useRouter();
-  const [payload, setPayload] = useState<TodayPayload>(initialPayload ?? createDemoTodayPayload());
+  const [payload, setPayload] = useState<TodayPayload>(initialPayload ?? unavailableToday());
   const [isLoading, setIsLoading] = useState(!initialPayload);
   const [league, setLeague] = useState<LeagueFilter>('All');
   const [sortKey, setSortKey] = useState<SortKey>('edge');
@@ -84,15 +68,16 @@ export function TodayPageClient({ initialPayload }: { initialPayload?: TodayPayl
       setIsLoading(true);
       try {
         const response = await fetch(
-          `/api/today?${new URLSearchParams({ refresh: refresh ? '1' : '0', sport: nervous.sport, tz: nervous.tz, date: nervous.date, mode: nervous.mode }).toString()}`,
+          `${process.env.NEXT_PUBLIC_RESEARCHBETS_BASE_PATH ?? ''}/api/today?${new URLSearchParams({ refresh: refresh ? '1' : '0', sport: nervous.sport, tz: nervous.tz, date: nervous.date, mode: nervous.mode, strict_live: nervous.mode === 'demo' ? '0' : '1' }).toString()}`,
           { cache: 'no-store' }
         );
         if (!response.ok) throw new Error('fetch_failed');
-        const next = (await response.json()) as { ok?: boolean; data?: NormalizedToday };
+        const next = (await response.json()) as { ok?: boolean; data?: TodayPayload };
         if (!next.ok || !next.data) throw new Error('bad_envelope');
-        setPayload(normalizedToTodayPayload(next.data));
+        setPayload(next.data.mode === 'demo' && nervous.mode !== 'demo'
+          ? unavailableToday() : next.data);
       } catch {
-        setPayload(createDemoTodayPayload());
+        setPayload(nervous.mode === 'demo' ? createDemoTodayPayload() : unavailableToday());
       } finally {
         setIsLoading(false);
       }

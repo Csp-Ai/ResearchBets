@@ -4,7 +4,7 @@ import { TodayPageClient } from '@/src/components/today/TodayPageClient';
 import { normalizeSpine } from '@/src/core/nervous/spine';
 import { toHref } from '@/src/core/nervous/routes';
 import { createDemoTodayPayload } from '@/src/core/today/demoToday';
-import type { TodayPayload } from '@/src/core/today/types';
+import { unavailableToday, type TodayPayload } from '@/src/core/today/types';
 import { buildTodayRuntimeSummary } from '@/src/core/ui/truthPresentation';
 
 type TodayPageProps = {
@@ -52,7 +52,8 @@ export default async function TodayPage({ searchParams }: TodayPageProps) {
     tab: readFirst(searchParams?.tab)
   });
 
-  let initialPayload = createDemoTodayPayload();
+  const demoRequested = readFirst(searchParams?.mode) === 'demo';
+  let initialPayload = demoRequested ? createDemoTodayPayload() : unavailableToday();
 
   try {
     const incomingHeaders = await headers();
@@ -65,17 +66,20 @@ export default async function TodayPage({ searchParams }: TodayPageProps) {
 
     const host = incomingHeaders.get('x-forwarded-host') ?? incomingHeaders.get('host') ?? 'localhost:3000';
     const proto = incomingHeaders.get('x-forwarded-proto') ?? 'http';
-    const response = await fetch(`${proto}://${host}${toHref('/api/today', spine)}`, {
+    const basePath = process.env.NEXT_PUBLIC_RESEARCHBETS_BASE_PATH ?? '';
+    const response = await fetch(`${proto}://${host}${basePath}${toHref('/api/today', { ...spine, mode: demoRequested ? 'demo' : 'live' })}&strict_live=1`, {
       cache: 'no-store',
       headers: requestHeaders
     });
 
     if (response.ok) {
       const payload = await response.json() as { ok?: boolean; data?: TodayPayload };
-      if (payload.ok && payload.data) initialPayload = payload.data;
+      if (payload.ok && payload.data && (demoRequested || payload.data.mode !== 'demo')) {
+        initialPayload = payload.data;
+      }
     }
   } catch {
-    initialPayload = createDemoTodayPayload();
+    // Keep the original mode when the API is unavailable.
   }
 
   return (
