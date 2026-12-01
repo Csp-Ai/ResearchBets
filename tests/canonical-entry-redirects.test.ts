@@ -38,7 +38,7 @@ describe('cockpit canonical entry redirects', () => {
 
   it('home page renders canonical landing composition (no redirect)', async () => {
     const mod = await import('@/app/page');
-    const element = mod.default({ searchParams: { trace_id: 'trace_root', source: 'root' } }) as {
+    const element = await mod.default({ searchParams: Promise.resolve({ trace_id: 'trace_root', source: 'root' }) }) as {
       type?: { name?: string };
       props?: { searchParams?: { trace_id?: string; source?: string } };
     };
@@ -56,7 +56,7 @@ describe('cockpit canonical entry redirects', () => {
     vi.doMock('next/navigation', () => ({ redirect }));
     const mod = await import('@/app/landing/page');
 
-    expect(() => mod.default({ searchParams: { trace_id: 'trace_legacy', source: 'legacy' } })).toThrow(
+    await expect(mod.default({ searchParams: Promise.resolve({ trace_id: 'trace_legacy', source: 'legacy' }) })).rejects.toThrow(
       'REDIRECT:/?trace_id=trace_legacy&source=legacy'
     );
     expect(redirect).toHaveBeenCalledWith(expect.stringContaining('trace_id=trace_legacy'));
@@ -80,7 +80,7 @@ describe('cockpit canonical entry redirects', () => {
     };
 
     const expected = toHref('/control', normalizeSpine(input), { tab: 'live' });
-    expect(() => mod.default({ searchParams: input })).toThrow(`REDIRECT:${expected}`);
+    await expect(mod.default({ searchParams: Promise.resolve(input) })).rejects.toThrow(`REDIRECT:${expected}`);
     expect(redirect).toHaveBeenCalledWith(expected);
   });
 });

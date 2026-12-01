@@ -11,7 +11,7 @@ const RunLegSchema = z.object({
 export const RunInputSchema = z.object({
   trace_id: z.string().optional(),
   traceId: z.string().optional(),
-  spine: z.record(z.unknown()).optional(),
+  spine: z.record(z.string(), z.unknown()).optional(),
   legs: z.array(RunLegSchema).min(1)
 });
 

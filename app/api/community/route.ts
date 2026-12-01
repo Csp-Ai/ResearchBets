@@ -13,7 +13,7 @@ const createPostSchema = z.object({
 
 const cloneSchema = z.object({
   action: z.literal('clone'),
-  postId: z.string().uuid()
+  postId: z.guid()
 });
 
 export async function GET(request: Request) {

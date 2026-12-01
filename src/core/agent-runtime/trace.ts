@@ -42,7 +42,7 @@ export const TraceEventSchema = z.object({
   costUsd: z.number().nullable().optional(),
   environment: z.enum(['dev', 'staging', 'prod']).optional(),
   sessionId: z.string().optional(),
-  payload: z.record(z.unknown()).default({}),
+  payload: z.record(z.string(), z.unknown()).default({}),
 });
 
 export type TraceEvent = z.infer<typeof TraceEventSchema>;

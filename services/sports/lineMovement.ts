@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 export const lineMovementEventSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   gameId: z.string(),
   market: z.string().min(1),
   selection: z.string().min(1),

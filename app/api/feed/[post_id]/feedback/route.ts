@@ -9,10 +9,11 @@ const payloadSchema = z.object({
 });
 
 const paramsSchema = z.object({
-  post_id: z.string().uuid()
+  post_id: z.guid()
 });
 
-export async function POST(request: Request, { params }: { params: { post_id: string } }) {
+export async function POST(request: Request, props: { params: Promise<{ post_id: string }> }) {
+  const params = await props.params;
   const limited = applyRateLimit(request, { route: 'feed:feedback', limit: 10 });
   if (limited) return limited;
 

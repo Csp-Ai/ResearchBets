@@ -3,7 +3,8 @@ import { notFound } from 'next/navigation';
 
 import TraceDetailPageClient from './TraceDetailPageClient';
 
-export default function TraceDetailPage({ params }: { params: { trace_id: string } }) {
+export default async function TraceDetailPage(props: { params: Promise<{ trace_id: string }> }) {
+  const params = await props.params;
   if (process.env.NODE_ENV !== 'development') return notFound();
 
   return (

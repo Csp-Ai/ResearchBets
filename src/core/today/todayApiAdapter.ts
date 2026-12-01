@@ -10,7 +10,7 @@ const TodayEnvelopeSchema = z.union([
     data: TodayPayloadSchema,
     provenance: z.object({ mode: z.enum(['live', 'cache', 'demo']), reason: z.string().optional(), generatedAt: z.string() }).optional(),
     trace_id: z.string().min(1),
-    landing: z.record(z.unknown()).optional(),
+    landing: z.record(z.string(), z.unknown()).optional(),
   }),
   z.object({
     ok: z.literal(false),

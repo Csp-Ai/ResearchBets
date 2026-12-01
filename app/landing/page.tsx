@@ -2,10 +2,11 @@ import { redirect } from 'next/navigation';
 
 import { buildRedirectWithQuery } from '@/src/core/routing/preserveQueryRedirect';
 
-export default function LandingPage({
-  searchParams
-}: {
-  searchParams?: Record<string, string | string[] | undefined>;
-}) {
+export default async function LandingPage(
+  props: {
+    searchParams?: Promise<Record<string, string | string[] | undefined>>;
+  }
+) {
+  const searchParams = await props.searchParams;
   redirect(buildRedirectWithQuery('/', searchParams));
 }

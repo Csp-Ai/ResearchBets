@@ -19,7 +19,8 @@ const deterministicScore = (gameId: string): { home: number; away: number } => {
   return { home: 84 + (hash % 28), away: 80 + ((hash * 7) % 26) };
 };
 
-export async function GET(request: Request, { params }: { params: { gameId: string } }) {
+export async function GET(request: Request, props: { params: Promise<{ gameId: string }> }) {
+  const params = await props.params;
   const store = getRuntimeStore();
   const emitter = new DbEventEmitter(store);
   const { searchParams } = new URL(request.url);

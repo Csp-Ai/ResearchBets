@@ -6,10 +6,11 @@ function CanonicalLanding({ searchParams }: { searchParams?: SearchParams }) {
   return <CanonicalLandingImpl searchParams={searchParams} />;
 }
 
-export default function HomePage({
-  searchParams
-}: {
-  searchParams?: SearchParams;
-}) {
+export default async function HomePage(
+  props: {
+    searchParams?: Promise<SearchParams>;
+  }
+) {
+  const searchParams = await props.searchParams;
   return <CanonicalLanding searchParams={searchParams} />;
 }

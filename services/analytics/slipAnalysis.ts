@@ -12,8 +12,8 @@ export const slipSelectionSchema = z.object({
 export type SlipSelection = z.infer<typeof slipSelectionSchema>;
 
 export const betSlipSchema = z.object({
-  id: z.string().uuid(),
-  sessionId: z.string().uuid(),
+  id: z.guid(),
+  sessionId: z.guid(),
   selections: z.array(slipSelectionSchema).min(1),
   slipType: z.enum(['moneyline', 'parlay', 'teaser', 'system', 'custom']),
   totalOdds: z.number(),
@@ -28,7 +28,7 @@ export const betSlipSchema = z.object({
 export type BetSlip = z.infer<typeof betSlipSchema>;
 
 export const slipAnalysisResultSchema = z.object({
-  slipId: z.string().uuid(),
+  slipId: z.guid(),
   overallScore: z.number().min(0).max(100),
   recommendations: z.array(
     z.object({

@@ -5,13 +5,15 @@ import { toHref } from '@/src/core/nervous/routes';
 import { normalizeSpine } from '@/src/core/nervous/spine';
 
 type GamePageProps = {
-  params: { gameId: string };
-  searchParams?: Record<string, string | string[] | undefined>;
+  params: Promise<{ gameId: string }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
 };
 
 const readFirst = (value: string | string[] | undefined) => Array.isArray(value) ? value[0] : value;
 
-export default function GameContextPage({ params, searchParams }: GamePageProps) {
+export default async function GameContextPage(props: GamePageProps) {
+  const searchParams = await props.searchParams;
+  const params = await props.params;
   const highlight = readFirst(searchParams?.highlight);
   const spine = normalizeSpine({
     trace_id: readFirst(searchParams?.trace_id),

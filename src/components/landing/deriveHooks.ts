@@ -1,9 +1,10 @@
+import type { z } from 'zod';
 import { appendQuery } from '@/src/components/landing/navigation';
 import { toHref } from '@/src/core/nervous/routes';
 import { DEFAULT_SPINE } from '@/src/core/nervous/spine';
 import { TodayPayloadSchema } from '@/src/core/contracts/envelopes';
 
-type TodayPayload = typeof TodayPayloadSchema._type;
+type TodayPayload = z.infer<typeof TodayPayloadSchema>;
 
 export type LandingHook = {
   id: string;

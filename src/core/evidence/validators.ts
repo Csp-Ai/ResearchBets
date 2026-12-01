@@ -62,7 +62,7 @@ export const EvidenceItemSchema = z.object({
   contentExcerpt: z.string().min(1),
   contentHash: z.string().min(1),
   licenseHint: z.string().optional(),
-  raw: z.record(z.unknown()).optional(),
+  raw: z.record(z.string(), z.unknown()).optional(),
   reliability: z.number().min(0).max(1).optional(),
   tags: z.array(z.string()).optional(),
   suspicious: z.boolean().optional()
@@ -106,7 +106,7 @@ export const ResearchReportSchema = z
     legHitProfiles: z.array(LegHitProfileSchema).optional(),
     transparency: z
       .object({
-        countsByInsightType: z.record(z.number()),
+        countsByInsightType: z.record(z.string(), z.number()),
         fragilityVariables: z.array(
           z.object({
             insightId: z.string().min(1),
@@ -115,7 +115,7 @@ export const ResearchReportSchema = z
             impactDelta: z.number().min(0)
           })
         ),
-        disagreementProxyByType: z.record(z.number()),
+        disagreementProxyByType: z.record(z.string(), z.number()),
         performance: z
           .object({
             edges_total: z.number(),

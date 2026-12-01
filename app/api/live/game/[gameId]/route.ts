@@ -16,7 +16,8 @@ import { resolveGameFromRegistry } from '../../../../../src/core/games/registry'
 import { MarketSnapshotSchema } from '../../../../../src/core/contracts/terminalSchemas';
 import { getMarketSnapshot } from '../../../../../src/core/markets/marketData';
 
-export async function GET(request: Request, { params }: { params: { gameId: string } }) {
+export async function GET(request: Request, props0: { params: Promise<{ gameId: string }> }) {
+  const params = await props0.params;
   const { searchParams } = new URL(request.url);
   const registryGame = resolveGameFromRegistry(params.gameId);
   const sport = searchParams.get('sport') ?? registryGame?.league ?? 'NFL';

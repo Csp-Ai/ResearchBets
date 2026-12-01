@@ -8,7 +8,7 @@ import { unavailableToday, type TodayPayload } from '@/src/core/today/types';
 import { buildTodayRuntimeSummary } from '@/src/core/ui/truthPresentation';
 
 type TodayPageProps = {
-  searchParams?: Record<string, string | string[] | undefined>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
 };
 
 const readFirst = (value: string | string[] | undefined) => Array.isArray(value) ? value[0] : value;
@@ -42,7 +42,8 @@ function NextGamesFastPaint({ payload }: { payload: TodayPayload }) {
   );
 }
 
-export default async function TodayPage({ searchParams }: TodayPageProps) {
+export default async function TodayPage(props: TodayPageProps) {
+  const searchParams = await props.searchParams;
   const spine = normalizeSpine({
     sport: readFirst(searchParams?.sport),
     date: readFirst(searchParams?.date),

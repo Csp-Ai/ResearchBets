@@ -7,7 +7,7 @@ export const gameStatusSchema = z.enum(['scheduled', 'live', 'completed', 'cance
 export type GameStatus = z.infer<typeof gameStatusSchema>;
 
 export const gameEventSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   externalGameId: z.string().min(1),
   sport: sportTypeSchema,
   homeTeam: z.string().min(1),
@@ -34,7 +34,7 @@ export const gameEventSchema = z.object({
       designation: z.string().nullable(),
     })
   ),
-  metadata: z.record(z.unknown()),
+  metadata: z.record(z.string(), z.unknown()),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
 });
