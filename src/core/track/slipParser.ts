@@ -39,6 +39,8 @@ function sanitizeSportsbookLine(input: string): string {
   const afterBreadcrumb = input.includes('>') ? input.split('>').at(-1) ?? input : input;
   return afterBreadcrumb
     .replace(/^[^A-Za-z0-9]+/, '')
+    .replace(/^[^A-Za-z]*["“”]\s*(?=[A-Z])/, '')
+    .replace(/^[A-Z]\s+[©®]\s*(?=[A-Z])/i, '')
     .replace(/^\d+\s+(?=[A-Z][A-Za-z'.-]+\s+[A-Z])/, '')
     .replace(/^Te\s+(?=[A-Z][A-Za-z'.-]+\s+[A-Z])/, '')
     .replace(/\[[A-Za-z0-9]+\b/g, '')
@@ -76,6 +78,24 @@ function samePlayer(left: string, right: string): boolean {
   const a = comparablePlayer(left);
   const b = comparablePlayer(right);
   return a === b || (Math.min(a.length, b.length) >= 6 && (a.startsWith(b) || b.startsWith(a)));
+}
+
+// OCR may substitute characters in a repeated name. Match only locally,
+ // require a shared surname or a single missing character, and keep the
+ // primary visible name. Never use this to join independent selections.
+function nearbyOcrPlayer(left: string, right: string): boolean {
+  if (samePlayer(left, right)) return true;
+  const a = comparablePlayer(left), b = comparablePlayer(right);
+  if (Math.min(a.length, b.length) < 8) return false;
+  const aa = left.toLowerCase().split(/\s+/), bb = right.toLowerCase().split(/\s+/);
+  const surname = aa.at(-1);
+  if (surname && surname.length >= 4 && surname === bb.at(-1) &&
+      aa[0]!.length >= 4 && aa[0]!.length === bb[0]!.length &&
+      aa[0]![0] === bb[0]![0] &&
+      [...aa[0]!].filter((c, i) => c !== bb[0]![i]).length <= 2) return true;
+  if (Math.abs(a.length - b.length) !== 1) return false;
+  const longer = a.length > b.length ? a : b, shorter = a.length > b.length ? b : a;
+  return [...longer].some((_, i) => longer.slice(0, i) + longer.slice(i + 1) === shorter);
 }
 
 function descriptorMarket(line: string): { player: string; market: string } | null {
@@ -131,17 +151,28 @@ function coalesceSportsbookFragments(lines: string[]): string[] {
     let descriptorEnd = index;
 
     if (main) {
-      for (let end = index + 1; end <= Math.min(index + 3, lines.length - 1); end += 1) {
-        const joined = lines
-          .slice(index + 1, end + 1)
-          .map(sanitizeSportsbookLine)
-          .join(' ');
-        const candidate = descriptorMarket(joined);
-        if (candidate && main[1] && samePlayer(main[1], candidate.player)) {
-          descriptor = candidate;
-          descriptorEnd = end;
-          break;
+      // Progress-bar numbers and icon OCR are not independent selections.
+      // Look for a descriptor start, then allow up to two wrapped lines.
+      for (let start = index + 1; start <= Math.min(index + 5, lines.length - 1); start += 1) {
+        const row = sanitizeSportsbookLine(lines[start]!);
+        if (GENERIC_PLUS_PROP.test(row) || /\b(?:over|under)\s+\d/i.test(row)) break;
+        if (!/[-–—]\s*ALT\b/i.test(row)) {
+          if (looksLikeCandidateLeg(row) || (/[a-z]{3,}\s+[a-z]{3,}/i.test(row))) break;
+          continue;
         }
+        for (let end = start; end <= Math.min(start + 2, lines.length - 1); end += 1) {
+          const fragment = sanitizeSportsbookLine(lines[end]!);
+          if (end > start && (GENERIC_PLUS_PROP.test(fragment) || /[-–—]\s*ALT\b/i.test(fragment))) break;
+          const joined = lines.slice(start, end + 1).map(sanitizeSportsbookLine).join(' ');
+          const candidate = descriptorMarket(joined);
+          if (candidate && main[1] && nearbyOcrPlayer(main[1], candidate.player)) {
+            descriptor = candidate;
+            descriptorEnd = end;
+            break;
+          }
+        }
+        // Do not cross a descriptor belonging to a different player.
+        break;
       }
     }
 
@@ -150,7 +181,7 @@ function coalesceSportsbookFragments(lines: string[]): string[] {
       const threshold = main[2];
       const odds = main[4] ? ` ${main[4]}` : '';
       const teams = main[5] ? ` ${main[5]}` : '';
-      output.push(`${player} over ${threshold} ${descriptor.market}${odds}${teams}`);
+      output.push(`${player} ${threshold}+ ${descriptor.market}${odds}${teams}`);
       index = descriptorEnd;
       continue;
     }
@@ -181,6 +212,8 @@ function parseOdds(input: string): string | undefined {
 }
 
 function parseTeams(input: string): { teams?: string; gameId?: string } {
+  // A repeated player/ALT market descriptor is never a matchup.
+  if (/[-–—]\s*ALT\b/i.test(input)) return {};
   const atMatch = input.match(/\b([A-Z]{2,4})\s*@\s*([A-Z]{2,4})\b/);
   if (atMatch?.[1] && atMatch?.[2]) {
     return { teams: `${atMatch[1]} @ ${atMatch[2]}`, gameId: `${atMatch[1]}@${atMatch[2]}` };
@@ -204,6 +237,7 @@ function inferPlayer(input: string): string {
     .replace(/\b\d+(?:\.\d+)?\+?\b/g, '')
     .replace(/\b(POINTS?|PTS?|ASSISTS?|ASTS?|REBOUNDS?|REBS?|PRA|THREES?|MONEYLINE|PASS(?:ING)?\s+(?:YARDS?|YDS?|TDS?|TOUCHDOWNS?)|RUSH(?:ING)?\s+(?:YARDS?|YDS?|ATTEMPTS?)|RECEIV(?:ING)?\s+(?:YARDS?|YDS?)|REC\s+(?:YARDS?|YDS?)|RECEPTIONS?|CATCHES|CARRIES|ANYTIME\s+(?:TD|TOUCHDOWN))\b/gi, '')
     .replace(/\bALT\b/gi, '')
+    .replace(/\b(?:yards?|yds?)\b/gi, '')
     .replace(/\b([A-Z]{2,4})\s*@\s*([A-Z]{2,4})\b/g, '')
     .replace(/\s*\+\s*/g, ' ')
     .trim();
@@ -473,7 +507,7 @@ export function parseSlipTextToLegs(rawText: string, sourceHint: string): Tracke
       source: sourceHint,
       parseConfidence,
       needsReview: requiresReview,
-      unsupportedMarket: inferred || undefined,
+      unsupportedMarket: inferred && !GENERIC_PLUS_PROP.test(line) || undefined,
       rawText: line,
       ladder: parsedThreshold.ladder,
       teams: teamDetails.teams ?? matchup,

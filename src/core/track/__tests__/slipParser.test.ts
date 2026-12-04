@@ -294,4 +294,45 @@ describe('parseSlipTextToLegs', () => {
     expect(leg?.marketLabel).toBe('Needs review');
     expect(leg?.needsReview).toBe(true);
   });
+  it('recombines noisy live progress-card OCR into six selections without fake matchups', () => {
+    const legs = parseSlipTextToLegs([
+      'Kenneth Walker III 30+ Yards',
+      '18',
+      'KENNETH WALKER III - ALT RECEIVING YDS',
+      '30',
+      'Xavier Worthy 15+ Yards',
+      'XAVIER WORTHY - ALT RECEIVING YDS',
+      '5',
+      'Tutu Atwell 20+ Yards ©',
+      '4 TyTy ATWELL - ALT RECEIVING YDS',
+      '- 1) CE',
+      '£2" Blake Corum 70+ Yards ©',
+      '24',
+      'J © BAKE CORUM - ALT RUSHING YDS',
+      'ne',
+      'Matthew Stafford 200+ Yards ©',
+      '© \\ATTHEW STAFFORD - ALT PASSING YDS',
+      '(@ 200',
+      '4 Patrick Mahomes 250+ Yards',
+      '© PATRICK MAHOMES - ALT PASSING YDS',
+      '=(23) re E-'
+    ].join('\n'), 'screenshot');
+    expect(legs.map(l => [l.player, l.marketType, l.threshold])).toEqual([
+      ['Kenneth Walker III','receiving_yards',30],
+      ['Xavier Worthy','receiving_yards',15],
+      ['Tutu Atwell','receiving_yards',20],
+      ['Blake Corum','rushing_yards',70],
+      ['Matthew Stafford','passing_yards',200],
+      ['Patrick Mahomes','passing_yards',250]
+    ]);
+    expect(legs.every(l => l.league === 'NFL' && l.ladder && !l.teams && !l.unsupportedMarket && !l.odds)).toBe(true);
+  });
+  it('does not merge an unrelated adjacent descriptor or invent a matchup from III - ALT', () => {
+    const legs = parseSlipTextToLegs('Kenneth Walker III 30+ Yards\nXAVIER WORTHY - ALT RECEIVING YDS', 'screenshot');
+    expect(legs).toHaveLength(2);
+    expect(legs[0]?.player).toBe('Kenneth Walker III');
+    expect(legs.every(l => !l.teams)).toBe(true);
+    expect(parseSlipTextToLegs('KENNETH WALKER III - ALT RECEIVING YDS', 'screenshot')[0]?.teams).toBeUndefined();
+  });
+
 });
