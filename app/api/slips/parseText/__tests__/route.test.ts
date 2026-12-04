@@ -29,6 +29,7 @@ describe('/api/slips/parseText', () => {
       };
     };
     expect(payload.ok).toBe(true);
+    expect(payload).toMatchObject({ evidence: { kind: 'ticket_extraction', status: 'unreviewed', reviewState: 'unreviewed' } });
     expect(payload.data.legs[0]?.marketType).toBe('points');
     expect(payload.data.legs[0]?.threshold).toBe(25);
     expect(payload.data.legs[0]?.direction).toBe('over');

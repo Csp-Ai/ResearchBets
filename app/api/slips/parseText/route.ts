@@ -1,3 +1,4 @@
+import { extractionEvidence } from '@/src/core/evidence/benderEvidence';
 import { createHash } from 'node:crypto';
 import { applyRateLimit } from '@/src/core/http/rateLimit';
 
@@ -76,5 +77,5 @@ export async function POST(request: Request) {
     })
   };
 
-  return NextResponse.json({ ok: true, data: ticket });
+  return NextResponse.json({ ok: true, data: ticket, evidence: extractionEvidence({ sourceHint, createdAt, count: ticket.legs.length }) });
 }

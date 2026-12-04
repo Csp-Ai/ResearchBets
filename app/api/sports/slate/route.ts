@@ -5,6 +5,7 @@ import { ALIAS_KEYS, CANONICAL_KEYS } from '@/src/core/env/keys';
 import { resolveWithAliases } from '@/src/core/env/read.server';
 import { getProviderRegistry } from '@/src/core/providers/registry.server';
 import type { TodayPayload, TodayLeague } from '@/src/core/today/types';
+import { scheduleEvidence } from '@/src/core/evidence/benderEvidence';
 import { localDay, verifiedScheduleEvents } from '@/src/core/sports/schedule';
 
 export const dynamic = 'force-dynamic';
@@ -78,7 +79,7 @@ export async function GET(request: Request) {
     const requestedAt = Date.now();
     const { events, generatedAt } = await loadSchedule(SPORTS[sport]!);
     const generatedMs = Date.parse(generatedAt);
-    if (Date.now() - generatedMs > MAX_AGE_MS) throw new Error('schedule_expired');
+    if (!Number.isFinite(generatedMs) || generatedMs > Date.now() || Date.now() - generatedMs > MAX_AGE_MS) throw new Error('schedule_expired');
     const mode = generatedMs < requestedAt ? 'cache' : 'live';
     const data: TodayPayload = {
       mode,
@@ -91,13 +92,13 @@ export async function GET(request: Request) {
       board: [],
       reason: 'schedule_only',
     };
-    return NextResponse.json({ ok: true, data }, {
+    return NextResponse.json({ ok: true, data, evidence: scheduleEvidence({ sport, date, timeZone, generatedAt, mode, count: data.games.length }) }, {
       headers: { 'Cache-Control': 'private, max-age=0, no-cache' },
     });
   } catch (error) {
     const reason = error instanceof Error && error.message === 'provider_not_configured'
       ? 'schedule_provider_not_configured' : 'schedule_provider_unavailable';
-    return NextResponse.json({ ok: false, reason, data: null }, {
+    return NextResponse.json({ ok: false, reason, data: null, evidence: scheduleEvidence({ sport, date, timeZone, reason }) }, {
       status: 503,
       headers: { 'Cache-Control': 'no-store' },
     });

@@ -50,6 +50,7 @@ describe('provider-backed schedule-only sports API', () => {
     expect(body.ok).toBe(true);
     expect(body.data.board).toEqual([]);
     expect(body.data.mode).toBe('live');
+    expect(body).toMatchObject({ evidence: { kind: 'sports_schedule', status: 'observed', window: { sampleCount: 1, completeness: 'not_verified' } } });
   });
 
   it('coalesces concurrent discovery across viewer timezones', async () => {
@@ -80,6 +81,6 @@ describe('provider-backed schedule-only sports API', () => {
     const response = await GET(new Request('http://localhost/api/sports/slate?sport=NHL&date=2026-11-21&tz=America/Phoenix'));
     const body = await response.json() as { ok: boolean; reason?: string; data: unknown };
     expect(response.status).toBe(503);
-    expect(body).toMatchObject({ ok: false, data: null, reason: 'schedule_provider_unavailable' });
+    expect(body).toMatchObject({ ok: false, data: null, reason: 'schedule_provider_unavailable', evidence: { status: 'unavailable', window: { sampleCount: null } } });
   });
 });
