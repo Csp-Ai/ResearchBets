@@ -46,10 +46,11 @@ export async function runOcr(file: File, onProgress?: (p: string) => void, optio
   const recognize = async () => {
     const { createWorker } = await import('tesseract.js');
     if (finished) return '';
+    const assetPath = `${process.env.NEXT_PUBLIC_RESEARCHBETS_BASE_PATH ?? ''}/ocr-assets`;
     const activeWorker = await createWorker('eng', 1, {
-      workerPath: '/ocr-assets/worker.min.js',
-      corePath: '/ocr-assets',
-      langPath: '/ocr-assets',
+      workerPath: `${assetPath}/worker.min.js`,
+      corePath: assetPath,
+      langPath: assetPath,
       workerBlobURL: false,
       logger: (message: { status?: string; progress?: number }) => {
         if (!finished && message.status === 'recognizing text' && typeof message.progress === 'number') {

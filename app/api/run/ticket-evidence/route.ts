@@ -1,3 +1,4 @@
+import { ticketContextEvidence } from '@/src/core/evidence/benderEvidence';
 import { NextResponse } from 'next/server';
 
 import { applyRateLimit } from '@/src/core/http/rateLimit';
@@ -16,5 +17,5 @@ export async function POST(request: Request) {
   }
 
   const response = await fetchTicketEvidence(input.data);
-  return NextResponse.json(response, { headers: { 'Cache-Control': 'no-store' } });
+  return NextResponse.json({ ...response, evidence: ticketContextEvidence(input.data, response) }, { headers: { 'Cache-Control': 'no-store' } });
 }

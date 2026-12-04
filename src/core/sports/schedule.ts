@@ -27,10 +27,12 @@ export function verifiedScheduleEvents(
   events: OddsEvent[], sport: TodayLeague, timeZone: string, date: string, now = Date.now(),
 ): TodayGame[] {
   return events.flatMap((event): TodayGame[] => {
+    if (!event || typeof event !== 'object') return [];
     const startTimeISO = event.commence_time;
     const start = Date.parse(startTimeISO ?? '');
     if (!event.id || !startTimeISO || !Number.isFinite(start) ||
-      !event.home_team?.trim() || !event.away_team?.trim() ||
+      typeof event.home_team !== 'string' || !event.home_team.trim() ||
+      typeof event.away_team !== 'string' || !event.away_team.trim() ||
       eventDay(startTimeISO, timeZone) !== date ||
       start < now - MAX_STARTED_AGE_MS) return [];
 
@@ -39,7 +41,7 @@ export function verifiedScheduleEvents(
       league: sport,
       // This is only a kickoff-time classification, NOT a verified score,
       // game-clock status, outcome, or confirmation that play continues.
-      status: start > now ? 'upcoming' : 'live',
+      status: start > now ? 'upcoming' : 'status_unavailable',
       startTime: new Intl.DateTimeFormat('en-US', {
         timeZone, hour: 'numeric', minute: '2-digit',
       }).format(new Date(start)),

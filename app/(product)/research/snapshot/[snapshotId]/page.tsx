@@ -38,13 +38,14 @@ async function getSnapshot(snapshotId: string): Promise<SnapshotPayload | null> 
   return (await getRuntimeStore().getSnapshot(snapshotId)) as SnapshotPayload | null;
 }
 
-export default async function SnapshotReplayPage({
-  params,
-  searchParams,
-}: {
-  params: { snapshotId: string };
-  searchParams: { replay?: string };
-}) {
+export default async function SnapshotReplayPage(
+  props: {
+    params: Promise<{ snapshotId: string }>;
+    searchParams: Promise<{ replay?: string }>;
+  }
+) {
+  const searchParams = await props.searchParams;
+  const params = await props.params;
   const snapshot = await getSnapshot(params.snapshotId);
   if (!snapshot) {
     return (

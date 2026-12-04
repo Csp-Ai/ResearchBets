@@ -5,7 +5,7 @@ import { parseArtifact } from '@/src/core/bettor-memory/service.server';
 import { getSupabaseServerClient } from '@/src/core/supabase/server';
 
 const schema = z.object({
-  artifact_id: z.string().uuid(),
+  artifact_id: z.guid(),
   artifact_type: z.enum(['slip_screenshot', 'account_activity_screenshot', 'bet_result_screenshot', 'unknown_betting_artifact']),
   raw_text: z.string().optional(),
   source_sportsbook: z.string().optional(),

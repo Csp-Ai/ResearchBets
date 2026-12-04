@@ -75,18 +75,18 @@ async function requireUser() {
   return data.user;
 }
 
-export async function GET(_request: Request, context: { params: { artifactId: string } }) {
+export async function GET(_request: Request, context: { params: Promise<{ artifactId: string }> }) {
   const user = await requireUser();
   if (!user) return NextResponse.json({ error: 'Sign in is required.' }, { status: 401 });
   try {
-    const detail = await getArtifactReviewRecord(user.id, context.params.artifactId);
+    const detail = await getArtifactReviewRecord(user.id, (await context.params).artifactId);
     return NextResponse.json({ ok: true, detail });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : 'Artifact review load failed.' }, { status: 500 });
   }
 }
 
-export async function PUT(request: Request, context: { params: { artifactId: string } }) {
+export async function PUT(request: Request, context: { params: Promise<{ artifactId: string }> }) {
   const user = await requireUser();
   if (!user) return NextResponse.json({ error: 'Sign in is required.' }, { status: 401 });
   const parsed = saveSchema.safeParse(await request.json().catch(() => null));
@@ -94,7 +94,7 @@ export async function PUT(request: Request, context: { params: { artifactId: str
   try {
     const detail = await saveArtifactReview({
       bettorId: user.id,
-      artifactId: context.params.artifactId,
+      artifactId: (await context.params).artifactId,
       verificationStatus: parsed.data.verification_status,
       reviewNotes: parsed.data.review_notes ?? null,
       slip: parsed.data.slip ? { ...parsed.data.slip, confidence_score: parsed.data.slip.confidence_score ?? null, legs: parsed.data.slip.legs.map((leg) => ({ ...leg, leg_id: leg.leg_id ?? '', confidence_score: leg.confidence_score ?? null })) } : undefined,

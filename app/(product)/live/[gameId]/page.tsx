@@ -1,12 +1,13 @@
 import { LiveGameDetailClient } from '@/src/components/live/LiveGameDetailClient';
 
-export default function LiveGamePage({
-  params,
-  searchParams
-}: {
-  params: { gameId: string };
-  searchParams?: { sport?: string; trace_id?: string };
-}) {
+export default async function LiveGamePage(
+  props: {
+    params: Promise<{ gameId: string }>;
+    searchParams?: Promise<{ sport?: string; trace_id?: string }>;
+  }
+) {
+  const searchParams = await props.searchParams;
+  const params = await props.params;
   return (
     <LiveGameDetailClient
       gameId={params.gameId}

@@ -3,10 +3,11 @@
 // the existing standalone production routing just because a preview builds.
 // Production cutover must set RESEARCHBETS_BENDER_MOUNT=1 explicitly.
 const benderMount = process.env.RESEARCHBETS_BENDER_MOUNT === '1'
-  || process.env.VERCEL_GIT_COMMIT_REF === 'feat/v12-unified-sports-entry-20261121';
+  || ['feat/v12-unified-sports-entry-20261121', 'sprint-v1-3-on-demand'].includes(process.env.VERCEL_GIT_COMMIT_REF);
 
 const nextConfig = {
   ...(benderMount ? { basePath: '/research-bets' } : {}),
+  env: { NEXT_PUBLIC_RESEARCHBETS_BASE_PATH: benderMount ? '/research-bets' : '' },
   reactStrictMode: true,
   ...(process.env.NODE_ENV === 'development'
     ? {

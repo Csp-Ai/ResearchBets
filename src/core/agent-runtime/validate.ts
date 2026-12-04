@@ -1,8 +1,8 @@
-import type { ZodType, ZodTypeDef } from 'zod';
+import type { ZodType } from 'zod';
 
 import { AgentErrorCode, AgentRuntimeError } from './errors';
 
-export const validateWithSchema = <T>(schema: ZodType<T, ZodTypeDef, unknown>, data: unknown, phase: 'input' | 'output'): T => {
+export const validateWithSchema = <T>(schema: ZodType<T, unknown>, data: unknown, phase: 'input' | 'output'): T => {
   const parsed = schema.safeParse(data);
 
   if (parsed.success) {

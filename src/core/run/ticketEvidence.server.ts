@@ -67,7 +67,7 @@ async function evidenceForLeague(league: League, legs: Leg[]) {
   ]);
 
   return legs.map((leg): [string, TicketEvidence] => {
-    const event = eventFor(eventResult?.events ?? [], leg.matchup);
+    const event = eventResult?.fallbackReason ? undefined : eventFor(eventResult?.events ?? [], leg.matchup);
     const retrievedAt = eventResult?.provenance.sources.find((source) => source.provider === 'the-odds-api')?.retrievedAt;
     const injury = PLAYER_MARKETS.has(leg.market)
       ? injuries?.items.find((item) => normalizePlayerKey(item.subject.player ?? '') === normalizePlayerKey(leg.player))

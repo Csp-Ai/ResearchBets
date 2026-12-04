@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { createHash } from 'node:crypto';
+import type { TodayGame } from '@/src/core/today/types';
 
 import { resolveTodayTruth, selectBoardViewFromToday } from '@/src/core/today/service.server';
 
@@ -15,7 +16,7 @@ export type BoardGame = {
   startTimeUTC: string;
   startTimeLocal: string;
   venue: string;
-  status: 'live' | 'upcoming';
+  status: TodayGame['status'];
 };
 
 export type BoardScout = {

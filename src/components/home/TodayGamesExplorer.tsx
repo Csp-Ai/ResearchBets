@@ -1,19 +1,15 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { useNervousSystem } from '@/src/components/nervous/NervousSystemContext';
 import type { TodayGame, TodayPayload } from '@/src/core/today/types';
 
 type SupportedSport = 'NBA' | 'NFL' | 'NHL' | 'MLB' | 'UFC';
 type SportState = { pending: boolean; payload?: TodayPayload; error?: string };
+const BASE_PATH = process.env.NEXT_PUBLIC_RESEARCHBETS_BASE_PATH ?? '';
 const SPORTS: SupportedSport[] = ['NBA', 'NFL', 'NHL', 'MLB', 'UFC'];
-const INITIAL_STATES: Record<SupportedSport, SportState> = {
-  NBA: { pending: true }, NFL: { pending: true }, NHL: { pending: true },
-  MLB: { pending: true }, UFC: { pending: true }
-};
-
 export function localCalendarDate(timeZone: string, now = new Date()): string {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone, year: 'numeric', month: '2-digit', day: '2-digit'
@@ -24,14 +20,14 @@ export function localCalendarDate(timeZone: string, now = new Date()): string {
 
 export function verifiedGames(payload: TodayPayload | undefined, date: string): TodayGame[] {
   // Never expose ResearchBets demo/synthetic games as today's real fixtures.
-  // The provider must explicitly identify the response as live and current-day.
-  if (!payload || payload.mode !== 'live' || payload.reason !== 'schedule_only' ||
-      payload.provenance?.mode !== 'live' || payload.intent?.date !== date) return [];
+  // Accept current-day provider schedules within the stated freshness window.
+  if (!payload || payload.mode === 'demo' || payload.reason !== 'schedule_only' ||
+      payload.provenance?.mode !== payload.mode || payload.intent?.date !== date) return [];
   const receivedAt = Date.parse(payload.generatedAt);
   if (!Number.isFinite(receivedAt) || receivedAt > Date.now() + 60_000 ||
       Date.now() - receivedAt > 15 * 60_000) return [];
   return payload.games.filter((game) =>
-    (game.status === 'upcoming' || game.status === 'live') &&
+    (game.status === 'upcoming' || game.status === 'status_unavailable') &&
     game.provenance === 'the-odds-api' &&
     Number.isFinite(Date.parse(game.lastUpdated)) &&
     Boolean(game.startTimeISO) && Number.isFinite(Date.parse(game.startTimeISO || '')) &&
@@ -47,12 +43,12 @@ function timeLabel(value: string, timeZone: string): string {
   }).format(date);
 }
 
-export function TodayGamesExplorer() {
+export function TodayGamesExplorer({ onExploreIdeas }: { onExploreIdeas: () => void }) {
   const nervous = useNervousSystem();
   const [timeZone, setTimeZone] = useState('America/Phoenix');
   const [date, setDate] = useState('');
   const [active, setActive] = useState<SupportedSport>('NBA');
-  const [states, setStates] = useState<Record<SupportedSport, SportState>>(INITIAL_STATES);
+  const [current, setCurrent] = useState<SportState>({ pending: true });
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
@@ -64,53 +60,39 @@ export function TodayGamesExplorer() {
   useEffect(() => {
     if (!date) return;
     const controller = new AbortController();
-    setStates({
-      NBA: { pending: true }, NFL: { pending: true }, NHL: { pending: true },
-      MLB: { pending: true }, UFC: { pending: true }
-    });
-    // Reuse the canonical sports resolver. Never introduce a parallel schedule
-    // scraper, invented scores, or a local probability engine.
-    for (const sport of SPORTS) {
-      const params = new URLSearchParams({
-        sport, date, tz: timeZone
+    setCurrent({ pending: true });
+    const params = new URLSearchParams({ sport: active, date, tz: timeZone });
+    fetch(`${BASE_PATH}/api/sports/slate?${params}`, { signal: controller.signal })
+      .then(async (response) => {
+        const body = await response.json() as { ok?: boolean; data?: TodayPayload; reason?: string };
+        if (!response.ok || !body.ok || !body.data) {
+          throw new Error(body.reason === 'schedule_provider_not_configured'
+            ? 'Schedule provider not configured' : 'Schedule feed unavailable');
+        }
+        if (!controller.signal.aborted) setCurrent({ pending: false, payload: body.data });
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setCurrent({ pending: false, error: error instanceof Error ? error.message : 'Provider unavailable' });
+        }
       });
-      fetch(`/api/sports/slate?${params}`, { cache: 'no-store', signal: controller.signal })
-        .then(async (response) => {
-          if (!response.ok && response.status !== 503) throw new Error('Schedule feed unavailable');
-          const body = await response.json() as { ok?: boolean; data?: TodayPayload; reason?: string };
-          if (!body.ok || !body.data) throw new Error(body.reason === 'schedule_provider_not_configured' ? 'Schedule provider not configured' : 'Schedule feed unavailable');
-          setStates((old) => ({ ...old, [sport]: { pending: false, payload: body.data } }));
-        })
-        .catch((error: unknown) => {
-          if (controller.signal.aborted) return;
-          setStates((old) => ({
-            ...old, [sport]: { pending: false, error: error instanceof Error ? error.message : 'Provider unavailable' }
-          }));
-        });
-    }
     return () => controller.abort();
-  }, [date, timeZone, revision]);
+  }, [active, date, timeZone, revision]);
 
-  const counts = useMemo(() => Object.fromEntries(SPORTS.map((sport) =>
-    [sport, verifiedGames(states[sport].payload, date).length]
-  )) as Record<SupportedSport, number>, [states, date]);
-  const current = states[active];
-  const games = verifiedGames(current.payload, date);
-  const allLoaded = SPORTS.every((sport) => !states[sport].pending);
-  const totalVerified = SPORTS.reduce((total, sport) => total + counts[sport], 0);
+  const payload = current.payload?.intent?.sport === active && current.payload?.intent?.tz === timeZone
+    ? current.payload : undefined;
+  const games = verifiedGames(payload, date);
 
   return (
     <section className="mt-5 space-y-4" aria-label="ResearchBets start and today's sports">
       <div className="grid gap-3 sm:grid-cols-2">
-        <Link href={nervous.toHref('/ingest', { entry: 'bender' })}
+        <a href={`${BASE_PATH}${nervous.toHref('/ingest', { entry: 'bender' })}`}
           className="rounded-2xl border border-cyan-400/40 bg-cyan-400/10 p-5 transition hover:border-cyan-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300">
-          <span className="text-[10px] font-semibold uppercase tracking-[.16em] text-cyan-200">01 / YOUR TICKET</span>
           <h2 className="mt-2 text-2xl font-semibold text-white">Analyze My Screenshot</h2>
           <p className="mt-2 text-sm leading-6 text-slate-300">Upload a sportsbook screenshot. Review every readable selection before Ticket X-Ray.</p>
-        </Link>
+        </a>
         <a href="#todays-games"
           className="rounded-2xl border border-white/15 bg-white/[.045] p-5 transition hover:border-white/30 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
-          <span className="text-[10px] font-semibold uppercase tracking-[.16em] text-slate-400">02 / VERIFIED SLATE</span>
           <h2 className="mt-2 text-2xl font-semibold text-white">Explore Today’s Games</h2>
           <p className="mt-2 text-sm leading-6 text-slate-300">See supported sports scheduled today, without entering a game or a market manually.</p>
         </a>
@@ -120,7 +102,7 @@ export function TodayGamesExplorer() {
           <div>
             <div className="text-[10px] font-semibold uppercase tracking-[.16em] text-cyan-200/70">Date-aware sports research</div>
             <h2 className="mt-1 text-xl font-semibold text-white">Today’s verified games</h2>
-            <p className="mt-1 text-xs text-slate-400">{date || 'Checking date'} · {timeZone} · {allLoaded ? `${totalVerified} verified across supported feeds` : 'Checking provider coverage'}</p>
+            <p className="mt-1 text-xs text-slate-400">{date || 'Checking date'} · {timeZone} · {payload?.mode === 'cache' ? 'Cached schedule' : 'Provider schedule'}</p>
           </div>
           <button type="button" onClick={() => { setDate(localCalendarDate(timeZone)); setRevision((value) => value + 1); }}
             className="rounded-lg border border-white/20 px-3 py-2 text-xs text-slate-200 hover:border-cyan-300" aria-label="Refresh verified games">Refresh</button>
@@ -130,7 +112,7 @@ export function TodayGamesExplorer() {
             <button type="button" key={sport} onClick={() => setActive(sport)}
               aria-pressed={active === sport}
               className={`rounded-lg border px-3 py-2 text-xs ${active === sport ? 'border-cyan-300/60 bg-cyan-400/10 text-cyan-100' : 'border-white/10 text-slate-300'}`}>
-              {sport} {states[sport].pending ? '…' : counts[sport] > 0 ? counts[sport] : '—'}
+              {sport}
             </button>
           ))}
         </div>
@@ -141,14 +123,14 @@ export function TodayGamesExplorer() {
             {games.slice(0, 12).map((game) => (
               <article key={game.id} className="rounded-xl border border-white/10 bg-white/[.035] p-3">
                 <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400">
-                  <span>{active} · {game.status === 'live' ? 'Started · game status unverified' : 'Upcoming'}</span>
+                  <span>{active} · {Date.parse(game.startTimeISO || '') <= Date.now() ? 'Started · game status unverified' : 'Upcoming'}</span>
                   <span>{timeLabel(game.startTimeISO || '', timeZone)}</span>
                 </div>
                 <h3 className="mt-2 text-sm font-semibold text-slate-100">{game.matchup}</h3>
                 <p className="mt-1 text-[10px] text-slate-400">
                   Schedule: {game.provenance || 'Provider'} · checked {timeLabel(game.lastUpdated, timeZone)}
                 </p>
-                <Link href={nervous.toHref('/today', { sport: active, date, tz: timeZone, mode: 'live' })}
+                <Link prefetch={false} href={nervous.toHref('/today', { sport: active, date, tz: timeZone, mode: 'live' })}
                   className="mt-3 inline-flex rounded-lg border border-cyan-400/20 px-3 py-1.5 text-xs text-cyan-200">
                   Research {active} board
                 </Link>
@@ -166,9 +148,9 @@ export function TodayGamesExplorer() {
           </div>
         )}
         <div className="mt-4 flex flex-wrap items-center gap-3 text-xs">
-          <Link href={nervous.toHref('/today', { sport: active, tz: timeZone, date, mode: 'live' })}
+          <Link prefetch={false} href={nervous.toHref('/today', { sport: active, tz: timeZone, date, mode: 'live' })}
             className="font-semibold text-cyan-200 hover:underline">Open {active} research board</Link>
-          {active === 'NFL' ? <a href="#research-ideas" className="text-slate-300 hover:underline">See verified NFL ticket ideas</a> : (
+          {active === 'NFL' ? <a href="#research-ideas" onClick={onExploreIdeas} className="text-slate-300 hover:underline">See NFL ticket ideas</a> : (
             <span className="text-slate-500">Automatic priced ticket ideas are currently NFL-only.</span>
           )}
         </div>

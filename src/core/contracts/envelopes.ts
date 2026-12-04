@@ -13,7 +13,7 @@ export const TodayPayloadSchema = z.object({
   reason: z.string().optional(),
   generatedAt: z.string().optional(),
   trace_id: z.string().min(1).optional(),
-  slip_id: z.string().uuid().optional(),
+  slip_id: z.guid().optional(),
   traceId: z.string().min(1).optional(),
   provenance: z
     .object({
@@ -86,7 +86,7 @@ export const SlipSubmitRequestSchema = z
     raw_text: z.string().trim().min(1).max(6000).optional(),
     request_id: z.string().min(1).optional(),
     trace_id: z.string().min(1).optional(),
-    slip_id: z.string().uuid().optional(),
+    slip_id: z.guid().optional(),
     anon_id: z.string().min(1).optional(),
     source_type: z.enum(['self', 'shared']).optional(),
     spine: z
@@ -96,22 +96,22 @@ export const SlipSubmitRequestSchema = z
         date: z.string().min(1),
         mode: z.enum(['live', 'demo', 'cache']),
         anon_id: z.string().optional(),
-        slip_id: z.string().uuid().optional(),
+        slip_id: z.guid().optional(),
         user_id: z.string().nullable().optional()
       })
       .optional(),
-    legs: z.array(z.record(z.unknown())).optional()
+    legs: z.array(z.record(z.string(), z.unknown())).optional()
   })
   .refine((value) => Boolean(value.raw_text) || Boolean(value.legs && value.legs.length > 0), {
     message: 'Either raw_text or legs is required.'
   });
 
 export const SlipSubmitResultSchema = z.object({
-  slip_id: z.string().uuid(),
+  slip_id: z.guid(),
   trace_id: z.string().min(1),
   anon_id: z.string().min(1),
-  spine: z.record(z.unknown()),
-  trace: z.record(z.unknown()),
+  spine: z.record(z.string(), z.unknown()),
+  trace: z.record(z.string(), z.unknown()),
   parse: z.object({
     confidence: z.number().min(0).max(1),
     legs_count: z.number().int().min(0),
@@ -120,15 +120,15 @@ export const SlipSubmitResultSchema = z.object({
 });
 
 export const SlipExtractRequestSchema = z.object({
-  slip_id: z.string().uuid(),
+  slip_id: z.guid(),
   request_id: z.string().min(1),
   anon_session_id: z.string().min(1)
 });
 
 export const SlipExtractResultSchema = z.object({
-  slip_id: z.string().uuid(),
-  extracted_legs: z.array(z.record(z.unknown())),
-  leg_insights: z.array(z.record(z.unknown())),
+  slip_id: z.guid(),
+  extracted_legs: z.array(z.record(z.string(), z.unknown())),
+  leg_insights: z.array(z.record(z.string(), z.unknown())),
   trace_id: z.string().min(1)
 });
 

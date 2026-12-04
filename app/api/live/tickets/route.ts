@@ -158,6 +158,15 @@ export async function POST(request: Request) {
     });
   }
 
+  if (requestedMode !== 'demo') {
+    return NextResponse.json({
+      ok: false,
+      error: { code: 'live_ticket_provider_unavailable', message: 'Verified ticket progress is unavailable.' },
+      data: { updates: {}, coverage: {} },
+      provenance: { mode: 'live', reason: 'provider_unavailable' },
+    }, { status: 503 });
+  }
+
   return NextResponse.json({
     ok: true,
     data: {

@@ -1,5 +1,6 @@
 'use client';
 
+import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
 type ProfilePayload = {
@@ -7,7 +8,8 @@ type ProfilePayload = {
   historicalBets: Array<{ id: string; slipText: string; outcome: string; closingLine?: string | null; createdAt: string }>;
 };
 
-export default function UserProfilePage({ params }: { params: { username: string } }) {
+export default function UserProfilePage() {
+  const params = useParams<{ username: string }>();
   const [payload, setPayload] = useState<ProfilePayload | null>(null);
   const [missing, setMissing] = useState(false);
 

@@ -7,7 +7,8 @@ const usernameSchema = z.object({
   username: z.string().trim().min(3).max(24).regex(/^[a-zA-Z0-9_]+$/)
 });
 
-export async function GET(_: Request, { params }: { params: { username: string } }) {
+export async function GET(_: Request, props: { params: Promise<{ username: string }> }) {
+  const params = await props.params;
   const parsedParams = usernameSchema.safeParse(params);
   if (!parsedParams.success) return NextResponse.json({ error: 'Invalid username.' }, { status: 400 });
 

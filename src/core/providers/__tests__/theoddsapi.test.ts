@@ -210,11 +210,7 @@ describe('theoddsapi provider mapping', () => {
   });
 
   it('throws typed Error with status/url metadata for non-ok responses', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
-      ok: false,
-      status: 403,
-      text: vi.fn().mockResolvedValue('apiKey=super-secret denied')
-    }));
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('apiKey=super-secret denied', { status: 403 })));
 
     await expect(fetchJsonOrThrow('https://api.the-odds-api.com/v4/sports')).rejects.toMatchObject({
       message: 'odds_http_403',
@@ -224,6 +220,15 @@ describe('theoddsapi provider mapping', () => {
       provider: 'the-odds-api',
       host: 'api.the-odds-api.com'
     });
+  });
+
+  it('preserves Retry-After from provider throttling', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('Rate limited', {
+      status: 429,
+      headers: { 'Retry-After': '120' },
+    })));
+    await expect(fetchJsonOrThrow('https://api.the-odds-api.com/v4/sports/basketball_nba/events'))
+      .rejects.toMatchObject({ status: 429, retryAfterMs: 120_000 });
   });
 
   it('parses platform lines directly', () => {

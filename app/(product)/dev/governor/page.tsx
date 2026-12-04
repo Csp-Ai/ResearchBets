@@ -1,7 +1,7 @@
 import { headers } from 'next/headers';
 
 async function getReport() {
-  const traceId = headers().get('x-trace-id') ?? 'dev-governor-trace';
+  const traceId = (await headers()).get('x-trace-id') ?? 'dev-governor-trace';
   const response = await fetch(`${process.env.NEXT_PUBLIC_BASE_URL ?? 'http://localhost:3000'}/api/governor/report?trace_id=${traceId}`, { cache: 'no-store' });
   return response.json();
 }

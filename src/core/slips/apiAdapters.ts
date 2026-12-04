@@ -6,11 +6,11 @@ const ApiErrorSchema = z.object({
 });
 
 const SlipSubmitDataSchema = z.object({
-  slip_id: z.string().uuid(),
+  slip_id: z.guid(),
   trace_id: z.string().min(1),
   anon_id: z.string().min(1),
-  spine: z.record(z.unknown()),
-  trace: z.record(z.unknown()),
+  spine: z.record(z.string(), z.unknown()),
+  trace: z.record(z.string(), z.unknown()),
   parse: z.object({
     confidence: z.number().min(0).max(1),
     legs_count: z.number().int().min(0),
@@ -19,9 +19,9 @@ const SlipSubmitDataSchema = z.object({
 });
 
 const SlipExtractDataSchema = z.object({
-  slip_id: z.string().uuid(),
-  extracted_legs: z.array(z.record(z.unknown())),
-  leg_insights: z.array(z.record(z.unknown())),
+  slip_id: z.guid(),
+  extracted_legs: z.array(z.record(z.string(), z.unknown())),
+  leg_insights: z.array(z.record(z.string(), z.unknown())),
   trace_id: z.string().min(1),
 });
 

@@ -6,7 +6,8 @@ import { DbEventEmitter } from '@/src/core/control-plane/emitter';
 import { calculateProfit } from '@/src/core/measurement/oddsFormat';
 import { getRuntimeStore } from '@/src/core/persistence/runtimeStoreProvider';
 
-export async function POST(request: Request, { params }: { params: { id: string } }) {
+export async function POST(request: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const store = getRuntimeStore();
   const body = (await request.json()) as { outcome: 'won' | 'lost' | 'push' };
   const bet = await store.getBet(params.id);

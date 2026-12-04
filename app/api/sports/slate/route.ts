@@ -1,9 +1,11 @@
+import { unstable_cache } from 'next/cache';
 import { NextResponse } from 'next/server';
 
 import { ALIAS_KEYS, CANONICAL_KEYS } from '@/src/core/env/keys';
 import { resolveWithAliases } from '@/src/core/env/read.server';
 import { getProviderRegistry } from '@/src/core/providers/registry.server';
 import type { TodayPayload, TodayLeague } from '@/src/core/today/types';
+import { scheduleEvidence } from '@/src/core/evidence/benderEvidence';
 import { localDay, verifiedScheduleEvents } from '@/src/core/sports/schedule';
 
 export const dynamic = 'force-dynamic';
@@ -19,56 +21,40 @@ const SPORTS: Record<string, string> = {
   MLB: 'baseball_mlb',
   UFC: 'mma_mixed_martial_arts',
 };
-const MEMORY_TTL_MS = 45_000;
-const memory = new Map<string, { expiresAt: number; data: TodayPayload }>();
-const inflight = new Map<string, Promise<TodayPayload>>();
+const FRESH_SECONDS = 600;
+const MAX_AGE_MS = 15 * 60_000;
+type Snapshot = {
+  events: Parameters<typeof verifiedScheduleEvents>[0];
+  generatedAt: string;
+};
+const inflight = new Map<string, Promise<Snapshot>>();
+let cooldownUntil = 0;
+let lastFailure: unknown;
 
-async function loadSchedule(sport: keyof typeof SPORTS, timeZone: string, date: string): Promise<TodayPayload> {
-  const key = `${sport}:${timeZone}:${date}`;
-  const cached = memory.get(key);
-  if (cached && cached.expiresAt > Date.now()) return cached.data;
-
-  let request = inflight.get(key);
-  if (!request) {
-    request = (async () => {
-      // Never call the mock provider in production-facing verified schedules.
-      const apiKey = resolveWithAliases(
-        CANONICAL_KEYS.ODDS_API_KEY,
-        ALIAS_KEYS[CANONICAL_KEYS.ODDS_API_KEY],
-      );
-      if (!apiKey) throw new Error('provider_not_configured');
-      const provider = getProviderRegistry().oddsProvider;
-      const result = await provider.fetchEvents({ sport: SPORTS[sport]! });
-      if (result.fallbackReason || provider.id !== 'the-odds-api') {
-        throw new Error('provider_degraded');
-      }
-      const now = Date.now();
-      const generatedAt = new Date(now).toISOString();
-      const games = verifiedScheduleEvents(
-        (result.events ?? []) as Parameters<typeof verifiedScheduleEvents>[0], sport as TodayLeague, timeZone, date, now,
-      );
-      const data: TodayPayload = {
-        mode: 'live',
-        generatedAt,
-        intent: { mode: 'live', date, tz: timeZone, sport },
-        effective: { mode: 'live', reason: 'schedule_only' },
-        provenance: { mode: 'live', reason: 'schedule_only', generatedAt },
-        leagues: [sport as TodayLeague],
-        games,
-        board: [],
-        reason: 'schedule_only',
-      };
-      memory.set(key, { data, expiresAt: now + MEMORY_TTL_MS });
-      if (memory.size > 80) {
-        for (const [cacheKey, value] of memory) {
-          if (value.expiresAt <= now) memory.delete(cacheKey);
-        }
-      }
-      return data;
-    })().finally(() => inflight.delete(key));
-    inflight.set(key, request);
+const readSchedule = unstable_cache(async (sport: string): Promise<Snapshot> => {
+  if (Date.now() < cooldownUntil) throw lastFailure;
+  const provider = getProviderRegistry().oddsProvider;
+  if (provider.id !== 'the-odds-api') throw new Error('provider_degraded');
+  try {
+    const result = await provider.fetchEvents({ sport, fresh: true });
+    if (result.fallbackReason || !Array.isArray(result.events)) throw new Error('provider_degraded');
+    return { events: result.events, generatedAt: new Date().toISOString() };
+  } catch (error) {
+    const failure = error as { status?: number; retryAfterMs?: number };
+    if (failure?.status === 429) {
+      lastFailure = error;
+      cooldownUntil = Date.now() + (failure.retryAfterMs ?? 60_000);
+    }
+    throw error;
   }
-  return request;
+}, ['researchbets-schedule-v1'], { revalidate: FRESH_SECONDS });
+
+function loadSchedule(sport: string): Promise<Snapshot> {
+  const existing = inflight.get(sport);
+  if (existing) return existing;
+  const pending = readSchedule(sport).finally(() => inflight.delete(sport));
+  inflight.set(sport, pending);
+  return pending;
 }
 
 export async function GET(request: Request) {
@@ -84,18 +70,35 @@ export async function GET(request: Request) {
     return NextResponse.json({ ok: false, reason: 'invalid_timezone' }, { status: 400 });
   }
   const date = params.get('date') || localDay(timeZone);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date))) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date) {
     return NextResponse.json({ ok: false, reason: 'invalid_date' }, { status: 400 });
   }
   try {
-    const data = await loadSchedule(sport, timeZone, date);
-    return NextResponse.json({ ok: true, data }, {
-      headers: { 'Cache-Control': 'public, max-age=0, s-maxage=30' },
+    const apiKey = resolveWithAliases(CANONICAL_KEYS.ODDS_API_KEY, ALIAS_KEYS[CANONICAL_KEYS.ODDS_API_KEY]);
+    if (!apiKey) throw new Error('provider_not_configured');
+    const requestedAt = Date.now();
+    const { events, generatedAt } = await loadSchedule(SPORTS[sport]!);
+    const generatedMs = Date.parse(generatedAt);
+    if (!Number.isFinite(generatedMs) || generatedMs > Date.now() || Date.now() - generatedMs > MAX_AGE_MS) throw new Error('schedule_expired');
+    const mode = generatedMs < requestedAt ? 'cache' : 'live';
+    const data: TodayPayload = {
+      mode,
+      generatedAt,
+      intent: { mode: 'live', date, tz: timeZone, sport },
+      effective: { mode, reason: 'schedule_only' },
+      provenance: { mode, reason: 'schedule_only', generatedAt },
+      leagues: [sport as TodayLeague],
+      games: verifiedScheduleEvents(events, sport as TodayLeague, timeZone, date, generatedMs),
+      board: [],
+      reason: 'schedule_only',
+    };
+    return NextResponse.json({ ok: true, data, evidence: scheduleEvidence({ sport, date, timeZone, generatedAt, mode, count: data.games.length }) }, {
+      headers: { 'Cache-Control': 'private, max-age=0, no-cache' },
     });
   } catch (error) {
     const reason = error instanceof Error && error.message === 'provider_not_configured'
       ? 'schedule_provider_not_configured' : 'schedule_provider_unavailable';
-    return NextResponse.json({ ok: false, reason, data: null }, {
+    return NextResponse.json({ ok: false, reason, data: null, evidence: scheduleEvidence({ sport, date, timeZone, reason }) }, {
       status: 503,
       headers: { 'Cache-Control': 'no-store' },
     });

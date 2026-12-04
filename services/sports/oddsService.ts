@@ -12,7 +12,7 @@ export const oddsSourceSchema = z.object({
 export type OddsSource = z.infer<typeof oddsSourceSchema>;
 
 export const oddsPriceSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   gameId: z.string(),
   market: z.string().min(1), // e.g., "moneyline", "spread", "total"
   selection: z.string().min(1), // e.g., "team_a", "over"

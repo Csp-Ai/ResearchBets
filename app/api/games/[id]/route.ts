@@ -3,7 +3,8 @@ import { NextResponse } from 'next/server';
 import { errorEnvelope, resolveTraceId, successEnvelope } from '../../../../src/core/api/envelope';
 import { resolveGameFromRegistry } from '../../../../src/core/games/registry';
 
-export async function GET(request: Request, { params }: { params: { id: string } }) {
+export async function GET(request: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const traceId = resolveTraceId(request);
   const game = resolveGameFromRegistry(params.id);
 

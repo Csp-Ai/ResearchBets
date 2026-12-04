@@ -6,7 +6,7 @@ import { getSupabaseServerClient } from '@/src/core/supabase/server';
 type LegResult = 'win' | 'loss' | 'push' | 'unknown';
 
 const settleSchema = z.object({
-  slip_id: z.string().uuid(),
+  slip_id: z.guid(),
   mode: z.enum(['demo', 'live']).optional(),
 });
 

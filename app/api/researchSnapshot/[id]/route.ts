@@ -8,7 +8,8 @@ import { asMarketType } from '@/src/core/markets/marketType';
 import { getRuntimeStore } from '@/src/core/persistence/runtimeStoreProvider';
 import { buildPropLegInsight } from '@/src/core/slips/propInsights';
 
-export async function GET(_: Request, { params }: { params: { id: string } }) {
+export async function GET(_: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const store = getRuntimeStore();
   const snapshot = await store.getSnapshot(params.id);
   if (!snapshot) {

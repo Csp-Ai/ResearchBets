@@ -110,18 +110,18 @@ export function OpenTicketsPanel({ mode }: { mode: 'demo' | 'cache' | 'live' }) 
       const timeout = window.setTimeout(() => controller.abort(), LIVE_REFRESH_TIMEOUT_MS);
 
       try {
-        const response = await fetch('/api/live/tickets', {
+        const response = await fetch(`${process.env.NEXT_PUBLIC_RESEARCHBETS_BASE_PATH ?? ''}/api/live/tickets`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ tickets: payloadTickets }),
+          body: JSON.stringify({ tickets: payloadTickets, mode: 'live' }),
           signal: controller.signal
         });
         const payload = (await response.json()) as {
           ok?: boolean;
           data?: { updates?: Record<string, LiveLegUpdate>; coverage?: LiveCoverageMap };
-          provenance?: { generatedAt?: string };
+          provenance?: { mode?: string; generatedAt?: string };
         };
-        if (!response.ok || !payload.ok || !payload.data?.updates) {
+        if (!response.ok || !payload.ok || !payload.data?.updates || payload.provenance?.mode !== 'live') {
           throw new Error('live_ticket_refresh_unavailable');
         }
         if (disposed) return;

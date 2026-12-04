@@ -110,7 +110,7 @@ export const ControlPlaneEventSchema = z
     sport: z.string().min(1).optional(),
     tz: z.string().min(1).optional(),
     date: z.string().min(1).optional(),
-    properties: z.record(z.unknown()).default({})
+    properties: z.record(z.string(), z.unknown()).default({})
   })
   .superRefine((event, ctx) => {
     const required = requiredPropertiesByEvent[event.event_name] ?? [];

@@ -12,6 +12,7 @@ import {
   type LiveLegUpdate,
   type OpenTicket,
 } from '@/src/core/live/openTickets';
+import { createLivePoller } from '@/src/core/live/polling';
 import { listRecentSlips } from '@/src/core/slips/storage';
 import { listTrackedTickets } from '@/src/core/track/store';
 import type { TrackedTicket } from '@/src/core/track/types';
@@ -84,12 +85,14 @@ export function TicketPulseHero() {
     }
 
     let active = true;
+    const controller = new AbortController();
     const refresh = async () => {
       if (document.visibilityState === 'hidden') return;
       if (active) setLiveFetchState((current) => (current === 'ready' ? current : 'loading'));
 
-      const response = await fetch('/api/live/tickets', {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_RESEARCHBETS_BASE_PATH ?? ''}/api/live/tickets`, {
         method: 'POST',
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]),
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ tickets: tracked, mode: 'live' }),
       });
@@ -116,7 +119,7 @@ export function TicketPulseHero() {
             ? 'Live mode rejected a non-live progress response.'
             : 'Provider-backed live player progress is unavailable.'),
         );
-        return;
+        throw Object.assign(new Error('live_ticket_refresh_unavailable'), { status: response.status });
       }
 
       setUpdates(payload.data.updates);
@@ -128,11 +131,25 @@ export function TicketPulseHero() {
       setLiveFetchState('ready');
     };
 
-    void refresh();
-    const timer = window.setInterval(() => void refresh(), 30000);
+    const poller = createLivePoller({
+      key: JSON.stringify(tracked.map((ticket) => ticket.ticketId)),
+      traceId: () => tracked[0]?.trace_id ?? '',
+      minIntervalMs: 25_000,
+      maxIntervalMs: 30_000,
+      run: async () => {
+        try {
+          await refresh();
+        } catch (error) {
+          if (active) setLiveFetchState('unavailable');
+          throw error;
+        }
+      },
+    });
+    poller.start();
     return () => {
       active = false;
-      window.clearInterval(timer);
+      poller.stop();
+      controller.abort();
     };
   }, [mode, tracked]);
 

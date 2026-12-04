@@ -16,7 +16,7 @@ export type PropSuggestion = {
 export type BettorGame = {
   id: string;
   league: 'NBA';
-  status: 'live' | 'upcoming';
+  status: 'live' | 'upcoming' | 'status_unavailable';
   startTime: string;
   matchup: string;
   homeTeam: string;

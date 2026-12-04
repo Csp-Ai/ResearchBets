@@ -1,7 +1,9 @@
 import { execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
-import { EventEnvelopeSchema, SlipExtractResultSchema, SlipSubmitResultSchema, TodayPayloadSchema } from '../src/core/contracts/envelopes.ts';
+import envelopes from '../src/core/contracts/envelopes.ts';
+
+const { EventEnvelopeSchema, SlipExtractResultSchema, SlipSubmitResultSchema, TodayPayloadSchema } = envelopes;
 
 const schemaChecks = [
   ['TodayPayloadSchema', () => TodayPayloadSchema.parse({ mode: 'demo', games: [{ id: 'g1', matchup: 'A @ B', startTime: new Date().toISOString() }], board: [{ id: 'p1', gameId: 'g1', player: 'P', market: 'points', line: '20.5', odds: '-110' }] })],

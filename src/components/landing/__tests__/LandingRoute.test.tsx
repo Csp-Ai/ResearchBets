@@ -12,8 +12,8 @@ vi.mock('@/app/_components/CanonicalLanding', () => ({
 import HomePage from '@/app/page';
 
 describe('Home landing route', () => {
-  it('uses the shared canonical landing composition', () => {
-    render(HomePage({ searchParams: { sport: 'NFL' } }));
+  it('uses the shared canonical landing composition', async () => {
+    render(await HomePage({ searchParams: Promise.resolve({ sport: 'NFL' }) }));
     expect(screen.getByTestId('canonical-landing').textContent).toBe('NFL');
   });
 });

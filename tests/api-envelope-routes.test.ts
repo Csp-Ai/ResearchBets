@@ -29,7 +29,7 @@ describe('API envelope contract', () => {
 
   it('wraps game detail success and not found responses in the standard envelope', async () => {
     const okResponse = await getGameById(new Request('http://localhost/api/games/NFL_DEMO_1'), {
-      params: { id: 'NFL_DEMO_1' }
+      params: Promise.resolve({ id: 'NFL_DEMO_1' })
     });
     const okJson = (await okResponse.json()) as Record<string, unknown>;
 
@@ -38,7 +38,7 @@ describe('API envelope contract', () => {
     expect(okJson.data).toMatchObject({ game: expect.any(Object) });
 
     const notFoundResponse = await getGameById(new Request('http://localhost/api/games/MISSING?trace_id=t_nf'), {
-      params: { id: 'MISSING' }
+      params: Promise.resolve({ id: 'MISSING' })
     });
     const notFoundJson = (await notFoundResponse.json()) as Record<string, unknown>;
 
@@ -69,7 +69,7 @@ describe('API envelope contract', () => {
   it('wraps live game responses in the standard envelope', async () => {
     const response = await getLiveGame(
       new Request('http://localhost/api/live/game/NFL_DEMO_1?sport=NFL&trace_id=t_live_game'),
-      { params: { gameId: 'NFL_DEMO_1' } }
+      { params: Promise.resolve({ gameId: 'NFL_DEMO_1' }) }
     );
     const json = (await response.json()) as Record<string, unknown>;
 

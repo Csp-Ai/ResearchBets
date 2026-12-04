@@ -1,4 +1,4 @@
-import type { ZodType, ZodTypeDef } from 'zod';
+import type { ZodType } from 'zod';
 
 import type { AgentErrorCode } from './errors';
 import type { TraceEmitter } from './trace';
@@ -22,8 +22,8 @@ export interface AgentContext {
 export interface AgentDefinition<TInput extends AgentInput, TOutput extends AgentOutput> {
   id: string;
   version: string;
-  inputSchema: ZodType<TInput, ZodTypeDef, unknown>;
-  outputSchema: ZodType<TOutput, ZodTypeDef, unknown>;
+  inputSchema: ZodType<TInput, unknown>;
+  outputSchema: ZodType<TOutput, unknown>;
   handler: (context: AgentContext, input: TInput) => Promise<TOutput>;
 }
 
