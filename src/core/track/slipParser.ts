@@ -219,7 +219,7 @@ function parseTeams(input: string): { teams?: string; gameId?: string } {
     return { teams: `${atMatch[1]} @ ${atMatch[2]}`, gameId: `${atMatch[1]}@${atMatch[2]}` };
   }
 
-  const vsMatch = input.match(/\b([A-Z]{2,4})\s*(?:vs\.?|v\.?|-)\s*([A-Z]{2,4})\b/i);
+  const vsMatch = input.match(/(?:^|\s)([A-Z]{2,4})\s+(?:vs\.?|v\.?|-)\s+([A-Z]{2,4})(?=\s|$)/);
   if (vsMatch?.[1] && vsMatch?.[2]) {
     const home = vsMatch[1].toUpperCase();
     const away = vsMatch[2].toUpperCase();
