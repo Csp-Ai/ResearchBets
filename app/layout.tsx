@@ -9,6 +9,8 @@ import '@fontsource/dm-mono/300.css';
 import '@fontsource/dm-mono/400.css';
 import '@fontsource/dm-mono/500.css';
 
+import { BenderParentNav } from '@/src/components/navigation/BenderParentNav';
+
 import './globals.css';
 import '../public/cockpit-v2.css';
 
@@ -20,7 +22,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body><BenderParentNav />{children}</body>
     </html>
   );
 }

@@ -304,12 +304,6 @@ export function ResearchBetsHome() {
               <div className="text-[9px] uppercase tracking-[0.2em] text-slate-600">Decision intelligence</div>
             </div>
           </div>
-          {process.env.NEXT_PUBLIC_RESEARCHBETS_BASE_PATH && (
-            <a href="/"
-              className="inline-flex min-h-11 items-center rounded-lg border border-white/15 px-3 text-xs text-slate-200">
-              Bender BTC &amp; SPY
-            </a>
-          )}
         </header>
 
         <TodayGamesExplorer onExploreIdeas={() => setIdeasRequested(true)} />
