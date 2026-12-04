@@ -1,5 +1,9 @@
 # ResearchBets agent/runtime guide
 
+## Bender parent product boundary (December 3, 2026)
+
+For the Bender integration, read the [Bender North Star](https://github.com/Csp-Ai/Bender/blob/feat/v12-unified-researchbets-20261121/docs/NORTH_STAR.md) and [active v2 sprint ledger](https://github.com/Csp-Ai/Bender/blob/feat/v12-unified-researchbets-20261121/docs/SPRINT_V20_UNIFIED_INTELLIGENCE.md) before changing architecture, navigation or features. ResearchBets is Bender's sports capability, not its parent homepage. Preserve same-origin /research-bets, explicit parent Home/BTC/SPY links, canonical sports engine and privacy safeguards. Do not add duplicate engines or redirect users outside Bender except explicit source links. Prioritize accurate screenshot extraction, compact review, verifiable evidence, clear missing data, cost-bounded on-demand retrieval and real mobile acceptance. No automatic wagers, fake live data or uncalibrated probability claims. A demo fallback must never be presented as live. External image AI requires consent and server-side credentials; keep local OCR fallback. Record exact test and deployment evidence in the Bender sprint ledger. Preserve standalone compatibility without making it the integrated user's destination.
+
 Before changing product architecture or navigation, read `docs/CANONICAL_PRODUCT.md` and `config/convergence.json`. Files registered as legacy context remain available for study but must not be imported into canonical product roots.
 
 This file documents the **intelligence modules** currently active in the codebase and the operating rules for extending them.
