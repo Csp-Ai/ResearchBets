@@ -96,7 +96,11 @@ export default function IngestionPage() {
   const [parsedCandidate, setParsedCandidate] = useState<TrackedTicketLeg[]>([]);
   const [reviewedLegs, setReviewedLegs] = useState<TrackedTicketLeg[]>([]);
   const [confirmedIds, setConfirmedIds] = useState<string[]>([]);
+  const reviewSectionRef = useRef<HTMLDivElement>(null);
   const [hasParsed, setHasParsed] = useState(false);
+  useEffect(() => {
+    if (hasParsed) reviewSectionRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+  }, [hasParsed]);
   const [isReading, setIsReading] = useState(false);
   const [isOcrRunning, setIsOcrRunning] = useState(false);
   const [failedScreenshots, setFailedScreenshots] = useState<number[]>([]);
@@ -346,7 +350,7 @@ export default function IngestionPage() {
     setReviewedLegs((current) => current.map((leg) => leg.legId === legId
       ? { ...leg, ...patch, needsReview: false } : leg
     ));
-    setConfirmedIds((current) => current.filter((id) => id !== legId));
+    setConfirmedIds([]);
   };
 
   const addMissingLeg = () => {
@@ -357,7 +361,7 @@ export default function IngestionPage() {
       source: 'manual_review', parseConfidence: 'low', needsReview: true
     }]);
     setHasParsed(true);
-    setConfirmedIds((current) => current.filter((candidate) => candidate !== id));
+    setConfirmedIds([]);
   };
 
   const recognizedLegs = reviewedLegs.filter((leg) => leg.player.trim() && leg.player !== 'Needs review');
@@ -365,6 +369,16 @@ export default function IngestionPage() {
   const completeness = ticketMetadata ? screenshotCoverage(ticketMetadata, identifiedLegCount) : null;
   const unresolvedScreenshots = failedScreenshots.length > 0 && !failedScreenshotsReviewed;
   const isPartial = Boolean(completeness?.incomplete || unresolvedScreenshots || confirmedIds.length !== reviewedLegs.length);
+  const correctionCount = reviewedLegs.filter((leg, index) => Boolean(reviewProblem(leg)) || duplicateOf(leg, index, reviewedLegs) >= 0).length;
+  const canConfirmTicket = reviewedLegs.length > 0 && correctionCount === 0;
+  const ticketConfirmed = canConfirmTicket && confirmedIds.length === reviewedLegs.length;
+  const describeSelection = (leg: TrackedTicketLeg) => {
+    if (leg.unsupportedMarket || leg.marketLabel === 'Needs review') return leg.marketLabel ?? 'Market needs review';
+    const market = leg.marketLabel ?? leg.marketType.replace(/_/g, ' ');
+    if (leg.marketType === 'moneyline') return market;
+    if (leg.directionObserved === false || leg.thresholdObserved === false) return market + ' · line needs review';
+    return (leg.ladder ? leg.threshold + '+' : (leg.direction === 'under' ? 'Under ' : 'Over ') + leg.threshold) + ' ' + market.toLowerCase();
+  };
 
   const onAnalyze = () => {
     setError(null);
@@ -526,14 +540,18 @@ export default function IngestionPage() {
       </Surface>
 
       {hasParsed ? (
-        <Surface className="space-y-4">
+        <div ref={reviewSectionRef} className="scroll-mt-4">
+        <Surface className="space-y-3">
           <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-cyan-200">Step 2 · Review</p>
             <h2 className="text-xl font-semibold">Your Ticket · {reviewedLegs.length} legs</h2>
-            <p className="mt-1 text-sm text-slate-300">Check the selections against your original and correct any missing fields.</p>
+            <p className="mt-1 text-sm text-slate-300">Compare this list with your screenshot. Edit only what needs fixing, then confirm your ticket.</p>
+            <p className="mt-2 text-xs text-cyan-100">{correctionCount ? correctionCount + ' selection(s) need attention' : 'All selections have readable fields'} · {confirmedIds.length} confirmed</p>
             {notice ? <p className="mt-2 text-sm text-slate-300" role="status">{notice}</p> : null}
           </div>
           {ticketMetadata ? (
-            <div className="space-y-2 rounded-lg border border-white/20 bg-white/[0.04] p-3">
+            <details className="space-y-2 rounded-lg border border-white/20 bg-white/[0.04] p-3" open={Boolean(completeness?.incomplete || preflight && recognizedLegs.some(leg => leg.unsupportedMarket))}>
+              <summary className="cursor-pointer text-sm font-medium">Ticket details &amp; source warnings</summary>
               {preflight ? (
                 <div className="space-y-1 border-b border-white/10 pb-3">
                   <h3 className="text-sm font-semibold">{preflight.title}</h3>
@@ -573,19 +591,21 @@ export default function IngestionPage() {
               {ticketMetadata.pricingKind !== 'american_odds' || ticketMetadata.format === 'unknown' ? (
                 <p className="text-xs text-amber-200">Research-Only X-Ray: specialized ticket pricing and conventional X-Ray calculations are not enabled for this format.</p>
               ) : null}
-            </div>
+            </details>
           ) : null}
+          <details className="space-y-2 rounded-lg border border-white/15 p-3">
+            <summary className="cursor-pointer text-sm font-medium">Ticket information · {selectedSportsbook} · {ticketStatus}</summary>
           <label htmlFor="rb-sportsbook" className="block text-sm">
             Sportsbook (OCR suggestion: {observedSportsbook}, not verified)
           </label>
           <select id="rb-sportsbook" className="w-full rounded-lg border border-white/20 bg-slate-900 p-3 text-sm"
-            value={selectedSportsbook} onChange={(event) => setSelectedSportsbook(event.target.value)}>
+            value={selectedSportsbook} onChange={(event) => { setSelectedSportsbook(event.target.value); setConfirmedIds([]); }}>
             {SPORTSBOOKS.map((book) => <option key={book} value={book}>{book}</option>)}
           </select>
           <label htmlFor="rb-ticket-status" className="block text-sm">
             What is the ticket status? (your confirmation)
           </label>
-          <select id="rb-ticket-status" value={ticketStatus} onChange={(event) => setTicketStatus(event.target.value as TicketStatus)}
+          <select id="rb-ticket-status" value={ticketStatus} onChange={(event) => { setTicketStatus(event.target.value as TicketStatus); setConfirmedIds([]); }}
             className="w-full rounded-lg border border-white/20 bg-slate-900 p-3 text-sm">
             <option value="proposed">Potential ticket · not placed</option>
             <option value="placed">Placed · outcome not verified</option>
@@ -593,20 +613,32 @@ export default function IngestionPage() {
             <option value="settled">Settled · outcome needs review</option>
             <option value="unknown">Status unknown</option>
           </select>
+          </details>
+          <div className="space-y-2" aria-label="Extracted selections">
           {reviewedLegs.map((leg, index) => {
             const problem = reviewProblem(leg);
             const duplicateIndex = duplicateOf(leg, index, reviewedLegs);
             const checked = confirmedIds.includes(leg.legId);
             return (
-              <section key={leg.legId} className="min-w-0 space-y-3 rounded-xl border border-white/15 bg-white/[0.035] p-3" aria-label={'Leg ' + (index + 1)}>
-                <div className="flex items-center justify-between gap-3">
-                  <h3 className="min-w-0 break-words text-sm font-semibold">Leg {index + 1}{leg.player && leg.player !== 'Needs review' ? ' · ' + leg.player : ''}</h3>
+              <section key={leg.legId} className="min-w-0 space-y-2 rounded-xl border border-white/15 bg-white/[0.035] p-3" aria-label={'Leg ' + (index + 1)}>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <h3 className="break-words text-sm font-semibold">{index + 1}. {leg.player || 'Missing player'}</h3>
+                    <p className="mt-1 text-sm text-cyan-100">{describeSelection(leg)}</p>
+                    <p className="mt-1 text-xs text-slate-400">{leg.league} · {leg.odds || 'Odds unknown'}{checked ? ' · Confirmed' : ''}</p>
+                  </div>
+                  <span className={'shrink-0 text-xs ' + (problem || duplicateIndex >= 0 ? 'text-amber-200' : 'text-emerald-300')}>{problem || duplicateIndex >= 0 ? 'Review' : 'Readable'}</span>
+                </div>
+                {problem ? <p className="text-xs text-amber-200" role="status">{problem}</p> : null}
+                {duplicateIndex >= 0 ? <p role="status" className="text-xs text-amber-200">Possible duplicate of leg {duplicateIndex + 1}. Compare the screenshot before keeping both.</p> : null}
+                <details className="space-y-3" open={Boolean(problem || duplicateIndex >= 0)}>
+                  <summary className="cursor-pointer text-sm font-medium text-slate-300">Edit selection {index + 1}</summary>
+                <div className="flex justify-end">
                   <button type="button" className="min-h-11 px-2 text-xs text-rose-200" onClick={() => {
                     setReviewedLegs((current) => current.filter((item) => item.legId !== leg.legId));
-                    setConfirmedIds((current) => current.filter((id) => id !== leg.legId));
+                    setConfirmedIds([]);
                   }}>Remove row</button>
                 </div>
-                {duplicateIndex >= 0 ? <p role="status" className="rounded-lg border border-amber-300/40 p-2 text-xs text-amber-200">Possible duplicate of leg {duplicateIndex + 1}. Compare the screenshot before keeping both.</p> : null}
                 {leg.sourceScreenshotIndex ? <p className="text-xs text-slate-300">Source: screenshot {leg.sourceScreenshotIndex}</p> : null}
                 {leg.rawText ? <p className="break-words rounded bg-slate-900 p-2 text-xs text-slate-400">Source text: {leg.rawText}</p> : <p className="text-xs text-slate-400">Manually added leg</p>}
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -659,7 +691,6 @@ export default function IngestionPage() {
                 ) : null}
                 {leg.contractSide ? <p className="text-xs text-slate-300">Contract side: {leg.contractSide.toUpperCase()}</p> : null}
                 <p className="text-xs text-slate-400">Source: {leg.source} · Parser confidence: {leg.parseConfidence}. Odds are from the screenshot, not current verified prices.</p>
-                {problem ? <p className="text-xs text-amber-200" role="status">{problem}</p> : null}
                 {leg.unsupportedMarket && !problem ? <p className="text-xs text-amber-200">Confirm the displayed contract wording. Research will flag the unsupported terms.</p> : null}
                 <label className="flex min-h-11 items-center gap-2 text-sm font-medium">
                   <input type="checkbox" checked={checked} disabled={Boolean(problem)} onChange={(event) => setConfirmedIds((current) => event.target.checked
@@ -667,9 +698,11 @@ export default function IngestionPage() {
                     : current.filter((id) => id !== leg.legId))} />
                   Confirm leg {index + 1} against original
                 </label>
+                </details>
               </section>
             );
           })}
+          </div>
           <Button intent="secondary" onClick={addMissingLeg}>+ Add missing leg</Button>
           {failedScreenshots.length > 0 ? (
             <div className="space-y-2 rounded-lg border border-amber-400/40 bg-amber-950/20 p-3">
@@ -684,11 +717,17 @@ export default function IngestionPage() {
               </label>
             </div>
           ) : null}
+          <label className="flex min-h-12 items-center gap-3 rounded-xl border border-cyan-300/30 bg-cyan-400/5 p-3 text-sm font-medium">
+            <input type="checkbox" checked={ticketConfirmed} disabled={!canConfirmTicket} onChange={(event) => setConfirmedIds(event.target.checked ? reviewedLegs.map(leg => leg.legId) : [])} />
+            I checked all {reviewedLegs.length} selections against my screenshot.
+          </label>
+          {!canConfirmTicket ? <p className="text-xs text-amber-200">Resolve flagged selections first, or confirm individual readable selections under Edit for partial research.</p> : null}
           <p className="text-xs text-slate-400">{confirmedIds.length} of {reviewedLegs.length} legs confirmed. Missing prices remain unknown; no payout is inferred.</p>
           {error ? <p className="rounded-lg border border-rose-400/40 bg-rose-950/20 p-3 text-sm text-rose-200" role="alert">{error}</p> : null}
           <Button intent="primary" onClick={onAnalyze} disabled={isReading || isOcrRunning}>{confirmedIds.length > 0 && isPartial ? 'Open Partial Research' : 'Analyze My Ticket'}</Button>
           <p className="text-xs text-slate-400">Creates a reviewed research draft, not a wager or verified betting-history record. Ticket X-Ray remains the canonical engine.</p>
         </Surface>
+        </div>
       ) : null}
 
       <section className="rounded-xl border border-white/15 bg-white/5 p-3">
