@@ -180,3 +180,20 @@ Mounted Sports leads with screenshot import, saved Pulse and old-slip review;
 game and ticket research open on demand. Standalone ResearchBets retains its
 previous entry. This change does not alter providers, screenshot handling,
 settlement, preview protection or production routing.
+
+### Private same-deployment walkthrough lane
+
+A separate preview-only branch packages the reviewed Bender web assets from
+`a2678d32521e54d86ca6590b9990ccaade2d0517` alongside mounted ResearchBets, behind
+the existing ResearchBets Vercel protection. The entry is
+`/research-bets/bender-preview`. The generated bundle contains only pinned
+HTML, CSS and browser JavaScript, with source SHA-256s and explicit route
+remapping. It can be regenerated using
+`node scripts/stage-bender-walkthrough.mjs <Bender checkout> <commit SHA>`.
+
+Use synthetic slips only. Production or a different preview branch cannot
+serve the walkthrough. Server saves and provider requests are blocked; market
+Practice mode is simulated. This verifies navigation and local intake, Pulse,
+and Autopsy, not live feeds, settlement, production routing or physical Safari.
+Do not merge this preview branch into the production release stack. The
+production two-zone architecture and protections are unchanged.
