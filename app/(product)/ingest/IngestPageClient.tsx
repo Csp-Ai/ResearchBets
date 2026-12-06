@@ -125,14 +125,25 @@ export default function IngestionPage() {
   const ocrControllerRef = useRef<AbortController | null>(null);
   const urlsRef = useRef<string[]>([]);
   const identityRef = useRef<{ slipId?: string; traceId?: string }>({});
+  const savedToPulse = useRef(false);
 
   const shouldResume = searchParams.get('resume') === '1';
+  const resumeSlipId = searchParams.get('slip_id');
+  const resumeTraceId = searchParams.get('trace_id');
   useEffect(() => {
     if (!shouldResume) return;
     const stored = DraftSlipStore.getState();
     const reviewed = stored.ingestion;
+    if ((resumeSlipId && resumeSlipId !== stored.slip_id) ||
+        (resumeTraceId && resumeTraceId !== stored.trace_id)) {
+      identityRef.current = {};
+      setHasParsed(false); setReviewedLegs([]); setParsedCandidate([]); setConfirmedIds([]);
+      setError('This draft is no longer available in this tab. Import the original ticket again to review it.');
+      return;
+    }
     if (!reviewed?.reviewedLegs?.length || !stored.slip_id) return;
     identityRef.current = { slipId: stored.slip_id, traceId: stored.trace_id };
+    savedToPulse.current = true; // A resumed review can be amended by row, not by replacing its source text.
     setReviewedLegs(reviewed.reviewedLegs);
     setParsedCandidate(reviewed.reviewedLegs);
     setConfirmedIds(reviewed.confirmedLegs.map((leg) => leg.legId));
@@ -145,7 +156,7 @@ export default function IngestionPage() {
     setSourceArtifactId(reviewed.sourceArtifactId);
     setSourceArtifactIds(reviewed.sourceArtifactIds ?? []);
     setHasParsed(true);
-  }, [shouldResume]);
+  }, [shouldResume, resumeSlipId, resumeTraceId]);
 
   useEffect(() => () => {
     ocrControllerRef.current?.abort();
@@ -253,7 +264,7 @@ export default function IngestionPage() {
     }
   };
 
-  const readScreenshots = async (files: File[]) => {
+  const readScreenshots = async (files: File[], newImport = false) => {
     if (!files.length) return;
     if (files.length > MAX_SCREENSHOTS) {
       setError('Choose up to four screenshots for one ticket.');
@@ -262,6 +273,10 @@ export default function IngestionPage() {
     if (files.some((file) => !ACCEPTED_IMAGES.has(file.type) || file.size > MAX_SCREENSHOT_BYTES || file.size === 0)) {
       setError('Choose PNG, JPEG, or WebP images up to 8 MB each. Convert HEIC before uploading.');
       return;
+    }
+    if (newImport) {
+      identityRef.current = { traceId: crypto.randomUUID() };
+      savedToPulse.current = false;
     }
     ocrControllerRef.current?.abort();
     filesRef.current = files;
@@ -346,7 +361,25 @@ export default function IngestionPage() {
     const files = replaceIndex === undefined
       ? selected
       : filesRef.current.map((file, index) => index === replaceIndex ? selected[0]! : file);
-    void readScreenshots(files);
+    void readScreenshots(files, replaceIndex === undefined);
+  };
+
+  const startNewPaste = () => {
+    identityRef.current = { traceId: crypto.randomUUID() };
+    savedToPulse.current = false;
+    filesRef.current = [];
+    extractedByFile.current.clear();
+    savedByFile.current.clear();
+    urlsRef.current.forEach((url) => URL.revokeObjectURL?.(url));
+    urlsRef.current = [];
+    setPreviewUrls([]);
+    setSlipText(''); setTextByImage([]); setShowText(true);
+    setHasParsed(false); setReviewedLegs([]); setParsedCandidate([]); setConfirmedIds([]);
+    setOrigin('paste'); setTicketStatus('proposed'); setTicketMetadata(null);
+    setObservedSportsbook('Unknown'); setSelectedSportsbook('Unknown');
+    setSourceArtifactId(undefined); setSourceArtifactIds([]); setSaveOriginal(false);
+    setFailedScreenshots([]); setFailedScreenshotsReviewed(false); setCanRetry(false);
+    setError(null); setNotice(null); setSavingNotice(null);
   };
 
   const onCancelOcr = () => {
@@ -475,6 +508,7 @@ export default function IngestionPage() {
       try {
         const ticket = draftSlipToTrackedTicket({ draft, spine: { ...nervous, mode: 'live' } });
         saveTrackedTicket(ticket);
+        savedToPulse.current = true;
         router.push(nervous.toHref('/pulse', { sport, mode: 'live', ticketId: ticket.ticketId, slip_id: slipId, trace_id: traceId }));
       } catch {
         setError('Pulse could not save the ticket on this device. Your review is still available.');
@@ -548,6 +582,9 @@ export default function IngestionPage() {
         {canRetry && !isOcrRunning ? (
           <Button intent="secondary" disabled={isReading} onClick={() => { void readScreenshots(filesRef.current); }}>Retry OCR</Button>
         ) : null}
+        {(hasParsed || textByImage.length > 0 || filesRef.current.length > 0) ? (
+          <Button intent="secondary" disabled={isOcrRunning || isReading} onClick={startNewPaste}>Paste a different ticket</Button>
+        ) : null}
         {showText ? (
           <div className="space-y-2">
             {(textByImage.length ? textByImage : [slipText]).map((value, index) => (
@@ -561,7 +598,14 @@ export default function IngestionPage() {
                   onChange={(event) => {
                     const text = event.target.value;
                     if (textByImage.length) setTextByImage((current) => current.map((entry, i) => i === index ? text : entry));
-                    else setSlipText(text);
+                    else {
+                      // Once a pasted ticket is saved, replacing its source
+                      // text starts a separate import. Row edits still amend it.
+                      if (savedToPulse.current) {
+                        startNewPaste();
+                      }
+                      setSlipText(text);
+                    }
                     setHasParsed(false); setConfirmedIds([]); setReviewedLegs([]);
                   }}
                 />

@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
 import { useNervousSystem } from '@/src/components/nervous/NervousSystemContext';
@@ -9,6 +10,8 @@ import { listTrackedTickets } from '@/src/core/track/store';
 
 export function TicketPulsePage() {
   const nervous = useNervousSystem();
+  const query = useSearchParams();
+  const requestedTicketId = query?.get('ticketId') ?? query?.get('ticket_id') ?? undefined;
   const [ticketCount, setTicketCount] = useState(0);
 
   useEffect(() => {
@@ -67,7 +70,7 @@ export function TicketPulsePage() {
         </section>
 
         <section className="border-y border-white/10 py-5">
-          <OpenTicketsPanel mode={mode} />
+          <OpenTicketsPanel mode={mode} requestedTicketId={requestedTicketId} />
         </section>
 
         <section className="mt-6 flex flex-col gap-4 border-t border-white/10 pt-5 sm:flex-row sm:items-center sm:justify-between">

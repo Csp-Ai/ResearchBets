@@ -5,6 +5,7 @@ import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { createWorker } from 'tesseract.js';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import IngestionPage from '@/app/(product)/ingest/page';
+import { listTrackedTickets } from '@/src/core/track/store';
 import { DraftSlipStore } from '@/src/core/slips/draftSlipStore';
 import { renderWithProviders } from '@/src/test-utils/renderWithProviders';
 
@@ -30,6 +31,7 @@ describe('screenshot-first ResearchBets ingestion', () => {
     push.mockReset();
     fixtureImages.length = 0;
     window.sessionStorage.clear();
+    window.localStorage.clear();
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('Unexpected network request in local import'); }));
   });
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -129,6 +131,54 @@ describe('screenshot-first ResearchBets ingestion', () => {
     expect(screen.getByText(/Some screenshots could not be read. Compare them/)).toBeTruthy();
     const calls = vi.mocked(fetch).mock.calls.map(([input]) => String(input));
     expect(calls.filter((path) => path.includes('/api/slips/parseText'))).toHaveLength(0);
+  });
+
+  it('keeps a second screenshot import separate but preserves identity for a crop and row edit', async () => {
+    const originalUrl = globalThis.URL;
+    class PreviewURL extends originalUrl {
+      static createObjectURL(file: Blob) { return 'blob:' + (file as File).name; }
+      static revokeObjectURL() {}
+    }
+    vi.stubGlobal('URL', PreviewURL);
+    fixtureImages.push('NBA Jayson Tatum over 22.5 points -110', 'NBA Jayson Tatum over 23.5 points -110',
+      'NBA Jayson Tatum over 30.5 points -110');
+    renderWithProviders(<IngestionPage />);
+    const upload = (label: string, name: string) => fireEvent.change(screen.getByLabelText(label), {
+      target: { files: [new File(['synthetic'], name, { type: 'image/png' })] },
+    });
+    const save = async (threshold: number) => {
+      await waitFor(() => expect(screen.getByRole('spinbutton')).toHaveProperty('value', String(threshold)));
+      const leg = screen.getByRole('region', { name: 'Leg 1' });
+      fireEvent.change(leg.querySelector('select')!, { target: { value: 'NBA' } });
+      fireEvent.click(screen.getByRole('checkbox', { name: /I checked all 1 selections/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Open Pulse' }));
+      const url = new URL(push.mock.lastCall![0], 'http://localhost');
+      return {
+        id: url.searchParams.get('ticketId'),
+        slip: url.searchParams.get('slip_id'),
+        trace: url.searchParams.get('trace_id'),
+      };
+    };
+    upload('Select screenshots', 'first.png');
+    const first = await save(22.5);
+    expect(first.id).toBeTruthy();
+    fireEvent.click(screen.getByText('View or replace screenshots (1)'));
+    fireEvent.click(screen.getByRole('button', { name: 'Replace image 1' }));
+    upload('Select cropped screenshot', 'crop.png');
+    expect(await save(23.5)).toEqual(first);
+    expect(listTrackedTickets()).toHaveLength(1);
+    fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '24.5' } });
+    expect(await save(24.5)).toEqual(first);
+
+    upload('Select screenshots', 'second.png');
+    const second = await save(30.5);
+    expect(second.id).not.toBe(first.id);
+    expect(second.slip).not.toBe(first.slip);
+    expect(second.trace).not.toBe(first.trace);
+    expect(listTrackedTickets().map(ticket => [ticket.ticketId, ticket.legs[0]?.threshold]))
+      .toEqual(expect.arrayContaining([[first.id, 24.5], [second.id, 30.5]]));
+    expect(listTrackedTickets()).toHaveLength(2);
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it('keeps both screenshots and tracks which one produced each leg', async () => {
