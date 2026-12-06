@@ -197,3 +197,10 @@ Practice mode is simulated. This verifies navigation and local intake, Pulse,
 and Autopsy, not live feeds, settlement, production routing or physical Safari.
 Do not merge this preview branch into the production release stack. The
 production two-zone architecture and protections are unchanged.
+
+Self-audit after staging: the preview blocked first-party API writes, but the
+in-app login page and screenshot-saving checkbox were still visible. The
+preview now disables the browser backend and in-app login, and does not offer
+account screenshot saving. Vercel authentication remains in place. Normal
+ResearchBets sign-in and uploads are unchanged. Do not use the older immutable
+walkthrough URL for device acceptance.

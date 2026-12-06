@@ -109,6 +109,7 @@ export default function IngestionPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [savingNotice, setSavingNotice] = useState<string | null>(null);
+  const walkthrough = process.env.NEXT_PUBLIC_BENDER_WALKTHROUGH === '1';
   const [saveOriginal, setSaveOriginal] = useState(false);
   const [sourceArtifactId, setSourceArtifactId] = useState<string | undefined>();
   const [sourceArtifactIds, setSourceArtifactIds] = useState<string[]>([]);
@@ -246,7 +247,7 @@ export default function IngestionPage() {
 
   const persistOriginal = async (file: File): Promise<string | undefined> => {
     // Saving is never implicit. Anonymous users may always run OCR locally.
-    if (!saveOriginal) return undefined;
+    if (walkthrough || !saveOriginal) return undefined;
     try {
       const form = new FormData();
       form.append('file', file);
@@ -553,11 +554,13 @@ export default function IngestionPage() {
         <p className="text-xs text-slate-400">Choose up to four PNG, JPEG or WebP images, up to 8 MB each.</p>
         <details className="text-xs text-slate-300">
           <summary className="min-h-11 cursor-pointer py-3">Screenshot privacy and saving</summary>
+          {walkthrough ? <p className="my-2">Use a sample slip. Images and extracted text stay on this device; account saving is off.</p> : <>
           <p className="my-2">Images and ticket text stay on this device during review by default. Opening X-Ray may send reviewed selections for research. Saving originals is optional.</p>
           <label className="flex min-h-11 items-center gap-2">
             <input type="checkbox" checked={saveOriginal} onChange={(event) => setSaveOriginal(event.target.checked)} disabled={isOcrRunning || isReading} />
             Save screenshots to my signed-in history
           </label>
+          </>}
         </details>
         {previewUrls.length > 0 ? (
           <details className="text-sm">
