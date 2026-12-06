@@ -87,3 +87,11 @@ Sportsbooks optimize for execution and promotions; prediction markets optimize f
 - every report is runtime-traceable via `runId/traceId`
 - confidence is explainable, inspectable, and testable
 - provider adapters are swappable without rewriting core research logic
+
+## Bender v2.1 reviewed Ticket X-Ray coverage
+
+The existing rate-limited `POST /api/run/ticket-evidence` still owns ResearchBets acquisition and normalized per-leg data. Its additive `sourceBrief` uses Bender's deterministic evidence reasoning on the already-built version-1 `ticket_context` envelope. It does not cause another request to a provider or a model and does not include raw OCR, original screenshots, user identifiers, ticket prices or provider free text in the brief. The UI keeps source coverage separate from user-confirmed selections and shows missing context without implying a negative injury report, a verified line, or a probability. Per-selection details show source dates and the size and date span of available game logs.
+
+The runtime artifact at `src/core/evidence/generated/bender-evidence-reasoning.cjs` is a byte-for-byte, dependency-free copy of [Bender's canonical rules](https://github.com/Csp-Ai/Bender/blob/0e42d5e139f827ad519f092ab8f19c4c7f27fe0a/site/lib/evidence-reasoning.js). SHA-256: `18fe7305dbaca0881f7ce03a24563d109373ed6b9c4630daffc06347437ead69`. It runs only on the ResearchBets server. Do not edit it here: make a reviewed change in Bender first, export the exact file with `git show <pinned-commit>:site/lib/evidence-reasoning.js`, and update the pinned integrity test and this record together. This keeps both repositories on one authored rule set, without adding remote script execution, production cross-origin calls or a package dependency.
+
+Run `npx vitest run app/api/run/ticket-evidence/__tests__/route.test.ts src/core/evidence/__tests__/benderSharedArtifact.test.ts tests/reviewed-xray-source-coverage.test.tsx` for the route, artifact and reviewed UI fixtures. Verify the real mobile workflow and source coverage on a paired protected preview before changing any serving alias. Browser fixtures do not establish Safari acceptance, live provider coverage, or verified historical hit rates.

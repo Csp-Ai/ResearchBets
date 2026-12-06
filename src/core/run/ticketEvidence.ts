@@ -37,4 +37,32 @@ export type TicketEvidence = {
   };
 };
 
-export type TicketEvidenceResponse = { byLegId: Record<string, TicketEvidence> };
+// Additive presentation only. Keep the underlying evidence envelope and
+// provider timestamps separate from this compact deterministic summary.
+export const reviewedEvidenceBrief = z.object({
+  method: z.literal('deterministic-v1'),
+  status: z.enum(['observed', 'unavailable']),
+  checkedSelections: z.number().int().min(1).max(30),
+  facts: z.array(z.object({
+    text: z.string().max(300),
+    source: z.enum(['The Odds API', 'SportsDataIO']),
+    retrievedAt: z.string().datetime().nullable(),
+  })).max(3),
+  gaps: z.array(z.object({
+    code: z.enum(['SPORTS_EVENT', 'SPORTS_INJURY', 'SPORTS_HISTORY', 'STALE_INJURY', 'TERMS', 'NO_VALID_EVIDENCE']),
+    text: z.string().max(300),
+  })).max(5),
+}).strict().superRefine((brief, ctx) => {
+  if ((brief.status === 'observed') !== (brief.facts.length > 0)) {
+    ctx.addIssue({ code: 'custom', message: 'Status must match the source facts.' });
+  }
+  if (!brief.gaps.some(gap => gap.code === 'TERMS')) {
+    ctx.addIssue({ code: 'custom', message: 'A ticket terms qualification is required.' });
+  }
+});
+
+export type ReviewedEvidenceBrief = z.infer<typeof reviewedEvidenceBrief>;
+export type TicketEvidenceResponse = {
+  byLegId: Record<string, TicketEvidence>;
+  sourceBrief?: ReviewedEvidenceBrief;
+};
