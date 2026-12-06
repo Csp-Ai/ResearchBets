@@ -107,6 +107,21 @@ async function main() {
         await page.waitForFunction(() => performance.getEntriesByType("resource").some(entry => entry.name.includes("/api/sports/slate")));
         await page.getByRole("link", { name: "Review an old slip", exact: true }).click();
         await page.getByRole("heading", { name: "Review an old slip", exact: true }).waitFor();
+        if (width === 390) {
+          await page.getByRole("button", { name: "Paste ticket", exact: true }).click();
+          await page.getByPlaceholder("Paste each leg on a new line").fill("NFL Jordan Example over 49.5 receiving yards -110");
+          await page.getByRole("button", { name: "Review extracted ticket" }).click();
+          await page.getByRole("checkbox", { name: /I checked all 1 selections/ }).check();
+          await page.getByRole("button", {name:"Open Ticket Autopsy", exact:true}).click();
+          const autopsy = page.getByRole("region", {name:"Imported ticket autopsy"});
+          await autopsy.getByRole("combobox").selectOption("miss");
+          await autopsy.getByRole("button", {name:"Save review on this device"}).click();
+          await autopsy.getByText(/Saved on this device/).waitFor();
+          await page.goto(base + "/research-bets/review");
+          await page.getByRole("region", {name:"Saved slip reviews"}).getByRole("link").first().click();
+          assert.equal(await autopsy.getByRole("combobox").inputValue(),"miss");
+          console.log("Passed local Autopsy mark, save and reopen");
+        }
         await nav().getByRole("link", { name: "Home", exact: true }).click();
         await page.getByRole("heading", { name: "What's the move?", exact: true }).waitFor();
         await shellCheck("Home");
