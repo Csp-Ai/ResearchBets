@@ -109,4 +109,21 @@ describe('smoke: screenshot/paste review to X-Ray', () => {
     });
     expect(fetch).not.toHaveBeenCalled();
   });
+  it('opens an old slip in Autopsy without opening Pulse or calling a provider', async () => {
+    renderWithProviders(<IngestionPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'Paste ticket' }));
+    fireEvent.change(screen.getByPlaceholderText(/paste each leg on a new line/i), {
+      target: { value: 'NFL John Example over 49.5 receiving yards -110\nAccount ID: PRIVATE-AUTOPSY-CANARY' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Review extracted ticket' }));
+    const open = await screen.findByRole('button', { name: 'Open Ticket Autopsy' });
+    expect(open).toHaveProperty('disabled', true);
+    fireEvent.change(screen.getByRole('region', { name: 'Leg 1' }).querySelector('select')!, { target: { value: 'NFL' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: /I checked all 1 selections/ }));
+    fireEvent.click(open);
+    expect(push).toHaveBeenCalledWith(expect.stringMatching(/\/review.*autopsy=1/));
+    expect(localStorage.getItem('rb:tracked-tickets:v1')).toBeNull();
+    expect(JSON.stringify(DraftSlipStore.getState())).not.toContain('PRIVATE-AUTOPSY-CANARY');
+    expect(fetch).not.toHaveBeenCalled();
+  });
 });

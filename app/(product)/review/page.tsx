@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { useEffect, useMemo } from 'react';
 import { useSearchParams } from 'next/navigation';
 
+import { ImportedTicketAutopsy } from '@/src/components/review/ImportedTicketAutopsy';
+import { useDraftSlip } from '@/src/hooks/useDraftSlip';
 import { EdgeProfileCard } from '@/src/components/review/EdgeProfileCard';
 import { emitHabitUsefulAnswer } from '@/src/core/analytics/habitLoop';
 import { PostmortemList } from '@/src/components/review/PostmortemList';
@@ -22,6 +24,11 @@ export default function ReviewPage() {
   const activeTicketId =
     searchParams?.get('ticketId') ?? searchParams?.get('ticket_id') ?? nervous.ticketId;
 
+  const { draft, isHydrated } = useDraftSlip();
+  const reviewingImport = searchParams?.get('autopsy') === '1';
+  const imported = reviewingImport && isHydrated && activeSlipId && activeTraceId &&
+    draft.slip_id === activeSlipId && draft.trace_id === activeTraceId
+    ? draft.ingestion : undefined;
   const records = useMemo(() => {
     const all = nervous.mode === 'demo' ? listPostmortems() : listPersistedPostmortems();
     return all
@@ -39,7 +46,7 @@ export default function ReviewPage() {
   const latest = records[0];
 
   useEffect(() => {
-    if (!latest) return;
+    if (!latest || reviewingImport) return;
     void emitHabitUsefulAnswer({
       stage: 'review_memory',
       route: '/review',
@@ -58,6 +65,7 @@ export default function ReviewPage() {
   }, [
     latest,
     nervous,
+    reviewingImport,
   ]);
 
   const settledIdentity = latest?.weakest_leg_identity ?? latest?.lifecycle_lineage?.settled;
@@ -125,13 +133,20 @@ export default function ReviewPage() {
             ResearchBets review
           </div>
           <h1 className="mt-3 max-w-4xl text-3xl font-semibold leading-tight tracking-[-0.04em] sm:text-5xl">
-            Did the original X-Ray pressure actually matter?
+            {reviewingImport ? 'Review an old slip' : 'Did the original X-Ray pressure actually matter?'}
           </h1>
           <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-400">
-            Settlement should resolve the thesis, identify what actually broke the ticket, and save one useful guardrail for the next build.
+            {reviewingImport ? 'Review what the slip shows without filling in missing grades or final stats.' : 'Settlement should resolve the thesis, identify what actually broke the ticket, and save one useful guardrail for the next build.'}
           </p>
         </section>
 
+        {reviewingImport ? (
+          imported ? <ImportedTicketAutopsy key={activeSlipId + ':' + activeTraceId + ':' + imported.confirmedAt} ingestion={imported} />
+            : <p className="mt-6 text-sm text-slate-300">{isHydrated ? 'No matching reviewed slip in this tab. Import or review the screenshot first.' : 'Opening reviewed slip…'}</p>
+        ) : null}
+        <Link className="mt-4 inline-flex min-h-11 items-center rounded-lg border border-white/20 px-3 text-sm" href={nervous.toHref('/ingest', { entry: 'autopsy' })}>
+          Import an old slip
+        </Link>
         {latest ? (
           <>
             <section className="mt-7 grid gap-px overflow-hidden rounded-2xl border border-white/10 bg-white/10 lg:grid-cols-3">

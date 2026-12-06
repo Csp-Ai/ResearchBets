@@ -82,6 +82,7 @@ export default function IngestionPage() {
   const searchParams = useSearchParams();
   const nervous = useNervousSystem();
   const { replaceState, getState } = useDraftSlip();
+  const forAutopsy = searchParams.get('entry') === 'autopsy';
   const fromBender = searchParams.get('entry') === 'bender';
   const prefill = useMemo(() => searchParams.get('prefill') ?? '', [searchParams]);
   const [slipText, setSlipText] = useState(prefill);
@@ -394,7 +395,7 @@ export default function IngestionPage() {
     return (leg.ladder ? leg.threshold + '+' : (leg.direction === 'under' ? 'Under ' : 'Over ') + leg.threshold) + ' ' + market.toLowerCase();
   };
 
-  const onAnalyze = (destination: 'pulse' | 'xray') => {
+  const onAnalyze = (destination: 'pulse' | 'xray' | 'autopsy') => {
     if (destination === 'pulse' && (!ticketConfirmed || isPartial)) {
       setError('Confirm every selection on the complete ticket before saving it to Pulse.');
       return;
@@ -463,6 +464,10 @@ export default function IngestionPage() {
     // Only a reviewed draft is created. No bet placement, settlement or historical performance record.
     const leagues = new Set(confirmed.map((leg) => leg.league));
     const sport = leagues.size === 1 ? confirmed[0]?.league : nervous.sport;
+    if (destination === 'autopsy') {
+      router.push(nervous.toHref('/review', { sport, slip_id: slipId, trace_id: traceId, autopsy: '1' }));
+      return;
+    }
     if (destination === 'pulse') {
       const draft = getState();
       const blocked = reviewedTrackingBlocker(draft, { slip_id: slipId, trace_id: traceId });
@@ -488,7 +493,7 @@ export default function IngestionPage() {
         <p className="text-xs font-semibold text-cyan-100/70">
           {fromBender ? 'Bender / ResearchBets' : 'ResearchBets'}
         </p>
-        <h1 className="text-3xl font-semibold">Upload Your Parlay</h1>
+        <h1 className="text-3xl font-semibold">{forAutopsy ? 'Review an old slip' : 'Upload Your Parlay'}</h1>
         <p className="text-sm text-slate-300">Add screenshots of one ticket. Crop out chats or account details before uploading.</p>
       </header>
 
@@ -758,7 +763,8 @@ export default function IngestionPage() {
           <p className="text-xs text-slate-400">{confirmedIds.length} of {reviewedLegs.length} legs confirmed. Missing prices remain unknown; no payout is inferred.</p>
           {error ? <p className="rounded-lg border border-rose-400/40 bg-rose-950/20 p-3 text-sm text-rose-200" role="alert">{error}</p> : null}
           <div className="flex flex-wrap gap-2">
-            <Button intent="primary" onClick={() => onAnalyze('pulse')} disabled={!ticketConfirmed || isPartial || isReading || isOcrRunning}>Open Pulse</Button>
+            {!forAutopsy ? <Button intent="primary" onClick={() => onAnalyze('pulse')} disabled={!ticketConfirmed || isPartial || isReading || isOcrRunning}>Open Pulse</Button> : null}
+            <Button intent={forAutopsy ? 'primary' : 'secondary'} onClick={() => onAnalyze('autopsy')} disabled={confirmedIds.length === 0 || isReading || isOcrRunning}>Open Ticket Autopsy</Button>
             <Button intent="secondary" onClick={() => onAnalyze('xray')} disabled={isReading || isOcrRunning}>{confirmedIds.length > 0 && isPartial ? 'Open Partial Research' : 'Analyze My Ticket'}</Button>
           </div>
           <p className="text-xs text-slate-400">Pulse saves reviewed selections on this device. It does not place or verify a wager. Open X-Ray for deeper research.</p>
