@@ -180,3 +180,63 @@ Mounted Sports leads with screenshot import, saved Pulse and old-slip review;
 game and ticket research open on demand. Standalone ResearchBets retains its
 previous entry. This change does not alter providers, screenshot handling,
 settlement, preview protection or production routing.
+
+### Private same-deployment walkthrough lane
+
+A separate preview-only branch packages the reviewed Bender web assets from
+`a2678d32521e54d86ca6590b9990ccaade2d0517` alongside mounted ResearchBets, behind
+the existing ResearchBets Vercel protection. The entry is
+`/research-bets/bender-preview`. The generated bundle contains only pinned
+HTML, CSS and browser JavaScript, with source SHA-256s and explicit route
+remapping. It can be regenerated using
+`node scripts/stage-bender-walkthrough.mjs <Bender checkout> <commit SHA>`.
+
+Use synthetic slips only. Production or a different preview branch cannot
+serve the walkthrough. Server saves and provider requests are blocked; market
+Practice mode is simulated. This verifies navigation and local intake, Pulse,
+and Autopsy, not live feeds, settlement, production routing or physical Safari.
+Do not merge this preview branch into the production release stack. The
+production two-zone architecture and protections are unchanged.
+
+Self-audit after staging: the preview blocked first-party API writes, but the
+in-app login page and screenshot-saving checkbox were still visible. The
+preview now disables the browser backend and in-app login, and does not offer
+account screenshot saving. Vercel authentication remains in place. Normal
+ResearchBets sign-in and uploads are unchanged. Do not use the older immutable
+walkthrough URL for device acceptance.
+
+### Ticket privacy and local Autopsy memory
+
+The legacy Track form now parses pasted text and screenshot OCR with the same
+on-device parser as Intake. Raw text stays in the edit view, is not sent to
+the legacy parser, and is not included in saved tracking records. Live polling
+now transmits only the ticket and selection fields needed for provider matching;
+old complete ticket shapes are accepted but their extra fields are discarded.
+Control sends only the labelled demo sample. For real old slips it links to
+canonical Intake and Autopsy. The compatibility text-parsing API still exists
+for explicit callers; it is not used by those real-slip browser flows.
+
+Autopsy reviews are not saved automatically. The user can opt in to save the
+reviewed selection terms and self-reported marks on that browser, capped at 20.
+The Review page can reopen them after the original draft is gone. Corrections
+to selection terms do not inherit the old marks. The local store contains no
+raw screenshot, OCR, source artifact IDs, or payouts and is separate from
+verified grades, analytics, and performance history. No cross-device sync.
+
+### v2.1 integration checkpoint
+
+This non-production integration includes the evidence, local import, NFL
+Pulse, Autopsy, ticket identity, shared shell, and privacy/memory stack
+(#352–#357 and #359). It excludes #358's offline walkthrough packaging and
+the older #347/#348 alternatives. No provider credentials, feature flags or
+security settings are changed here. Do not merge to main until the paired
+release candidate is verified, an actual iPhone passes the walkthrough,
+live receiving-yard progress is compared to the game source, and hosted
+checks run on the exact head. Local device notes and ungraded stats are not
+settlement evidence.
+
+### Protected iPhone continuity candidate (December 6, 2026)
+
+The offline walkthrough now pins the shipped surfaces under test to Bender release branch `ed1fed61b2d5bd739f84fb6cb467359eaa4337e0` and includes ResearchBets safeguard `8c0da37722973a3bb70b8690a42bfb8971b2779b` (release branch plus draft #361). This is a QA-only pairing on one origin under existing Vercel authentication. It leaves public aliases, provider settings, account features and production Git branches unchanged. Do not treat it as proof of the production multi-zone rewrite, sportsbook settlement, or live feed accuracy.
+
+Physical iPhone Safari check, with a synthetic slip: open Home → BTC → SPY → Sports and check the same four tabs stay visible; import and review the exact selection; open Pulse without X-Ray; return Home; then open Review, record a local Autopsy mark and reopen it. Confirm no account prompt or upload is required. Automated device QA also checks that client lifecycle telemetry is not attempted, and that on-demand sports API calls return the preview-only disabled response. Verify Safari separately from simulated viewports. The feed remains intentionally off; an unavailable schedule or Unknown live stat in this walkthrough is expected.

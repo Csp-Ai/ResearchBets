@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { DuringCoach } from '@/src/components/track/DuringCoach';
+import { liveLookupTicket } from '@/src/core/track/liveTicketRequest';
 import { ReviewedTicketFollow } from '@/src/components/track/ReviewedTicketFollow';
 import { isReviewedImport } from '@/src/core/live/reviewedTicketFollow';
 import { CardSurface } from '@/src/components/ui/CardSurface';
@@ -118,7 +119,7 @@ export function OpenTicketsPanel({ mode, requestedTicketId }: {
         const response = await fetch(`${process.env.NEXT_PUBLIC_RESEARCHBETS_BASE_PATH ?? ''}/api/live/tickets`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ tickets: payloadTickets, mode: 'live' }),
+          body: JSON.stringify({ tickets: payloadTickets.map(liveLookupTicket), mode: 'live' }),
           signal: controller.signal
         });
         const payload = (await response.json()) as {

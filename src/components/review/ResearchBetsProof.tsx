@@ -33,6 +33,11 @@ const formatUpdated = (value: string | null | undefined) => {
 };
 
 export function ResearchBetsProof() {
+  if (process.env.NEXT_PUBLIC_BENDER_WALKTHROUGH === '1') return null;
+  return <CalibrationProof />;
+}
+
+function CalibrationProof() {
   const [response, setResponse] = useState<CalibrationResponse>();
   const [loading, setLoading] = useState(true);
 

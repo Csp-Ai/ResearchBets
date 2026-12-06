@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 
 import type { ResearchRunDTO } from '@/src/core/run/researchRunDTO';
@@ -20,7 +20,6 @@ import {
   type ReviewProvenance,
   runReviewIngestion
 } from '@/src/core/control/reviewIngestion';
-import { getBettorMistakePatternSummary, saveReviewedAttribution } from '@/src/core/postmortem/patternSource';
 import { buildShareRunHref } from '@/src/core/trace/shareHref';
 
 const ReviewPanel = dynamic(() => import('./ReviewPanel').then((m) => m.ReviewPanel), {
@@ -38,22 +37,18 @@ export function ControlPageClient() {
   const search = useSearchParams();
   const initialTab = search.get('tab') === 'review' ? 'review' : 'live';
   const [tab, setTab] = useState<Tab>(initialTab);
-  const { slip, slip_id: draftSlipId, trace_id: draftTraceId } = useDraftSlip();
+  const { slip, slip_id: draftSlipId } = useDraftSlip();
   const nervous = useNervousSystem();
   const [outcome, setOutcome] = useState<'win' | 'loss' | 'push'>('loss');
   const [postmortem, setPostmortem] = useState<ReviewPostMortemResult | null>(null);
   const [retroDto, setRetroDto] = useState<ResearchRunDTO | null>(null);
+  const sampleStarted = useRef(false);
   const [reviewInputLabel, setReviewInputLabel] = useState('');
   const [reviewProvenance, setReviewProvenance] = useState<ReviewProvenance | null>(null);
   const [reviewError, setReviewError] = useState<string | null>(null);
   const [reviewStatus, setReviewStatus] = useState<'idle' | 'running'>('idle');
-  const [ocrStatus, setOcrStatus] = useState<string | null>(null);
   const [latestTrace, setLatestTrace] = useState<string | null>(null);
   const [shareStatus, setShareStatus] = useState<'idle' | 'done' | 'error'>('idle');
-  const [reviewText, setReviewText] = useState('');
-  const [reviewSourceType, setReviewSourceType] = useState<'pasted_text' | 'screenshot_ocr'>('pasted_text');
-  const [ocrExtractedText, setOcrExtractedText] = useState<string | null>(null);
-  const fileRef = useRef<HTMLInputElement | null>(null);
 
   const riskDelta = useMemo(() => {
     if (slip.length === 0) return 0;
@@ -61,23 +56,13 @@ export function ControlPageClient() {
     return Math.round((avg - 0.6) * 100);
   }, [slip]);
 
-  const runReview = useCallback(
-    async ({
-      text,
-      mode,
-      sourceHint,
-      inputLabel,
-      hadManualEdits = false
-    }: {
-      text: string;
-      mode: 'paste' | 'screenshot' | 'demo';
-      sourceHint: 'paste' | 'screenshot' | 'demo';
-      inputLabel: string;
-      hadManualEdits?: boolean;
-    }) => {
+  // The legacy pipeline can transmit its input. Keep it fixture-only;
+  // real slips go through the on-device ingestion and Autopsy flow.
+  const runDemoReview = useCallback(
+    async () => {
+      const inputLabel = REVIEW_DEMO_SAMPLE_NAME;
       setReviewStatus('running');
       setReviewError(null);
-      setOcrStatus(null);
       setReviewProvenance(null);
       try {
         const [{ runSlip }, { runStore }, { toResearchRunDTOFromRun }] = await Promise.all([
@@ -86,16 +71,11 @@ export function ControlPageClient() {
           import('@/src/core/run/researchRunDTO')
         ]);
         const result = await runReviewIngestion({
-          text,
+          text: REVIEW_DEMO_SAMPLE_TEXT,
           outcome,
-          mode,
-          sourceHint,
-          inputLabel,
-          hadManualEdits,
-          continuity: {
-            trace_id: draftTraceId ?? nervous.trace_id,
-            slip_id: draftSlipId
-          }
+          mode: 'demo',
+          sourceHint: 'demo',
+          inputLabel
         },
           { runSlip, runStore, toResearchRunDTOFromRun }
         );
@@ -103,25 +83,7 @@ export function ControlPageClient() {
         setRetroDto(result.dto);
         setReviewInputLabel(result.inputLabel);
         setReviewProvenance(result.provenance);
-        saveReviewedAttribution({
-          postmortem: result.postmortem,
-          provenance: result.provenance
-        });
-        setPostmortem({
-          ...result.postmortem,
-          pattern_summary: getBettorMistakePatternSummary()
-        });
-        if (typeof window !== 'undefined') {
-          window.localStorage.setItem(
-            'rb:last-postmortem',
-            JSON.stringify({
-              inputLabel: result.inputLabel,
-              mode: result.mode,
-              dto: result.dto,
-              payload: result.postmortem
-            })
-          );
-        }
+        setPostmortem(result.postmortem);
       } catch (error) {
         setRetroDto(null);
         setPostmortem(null);
@@ -132,39 +94,7 @@ export function ControlPageClient() {
         setReviewStatus('idle');
       }
     },
-    [draftSlipId, draftTraceId, nervous.trace_id, outcome]
-  );
-
-  const onUploadReviewFile = useCallback(
-    async (event: ChangeEvent<HTMLInputElement>) => {
-      const file = event.target.files?.[0];
-      event.target.value = '';
-      if (!file) return;
-
-      setReviewError(null);
-
-      try {
-        setOcrStatus('Reading screenshot…');
-        const { runOcr } = await import('@/src/features/ingest/ocr/ocrClient');
-        const text = await runOcr(file, (progress) => setOcrStatus(progress));
-        setReviewSourceType('screenshot_ocr');
-        setOcrExtractedText(text);
-        setReviewInputLabel(file.name);
-        setReviewText(text);
-        setReviewError(null);
-      } catch (error) {
-        setReviewSourceType('screenshot_ocr');
-        setOcrExtractedText(null);
-        setReviewError(
-          error instanceof Error
-            ? error.message
-            : 'Could not read the screenshot. Try another image or paste your slip manually.'
-        );
-      } finally {
-        setOcrStatus(null);
-      }
-    },
-    []
+    [outcome]
   );
 
   useEffect(() => {
@@ -174,15 +104,11 @@ export function ControlPageClient() {
   }, []);
 
   useEffect(() => {
-    if (search.get('sample') === '1' && tab === 'review' && !retroDto) {
-      void runReview({
-        text: REVIEW_DEMO_SAMPLE_TEXT,
-        mode: 'demo',
-        sourceHint: 'demo',
-        inputLabel: REVIEW_DEMO_SAMPLE_NAME
-      });
+    if (search.get('sample') === '1' && tab === 'review' && !sampleStarted.current) {
+      sampleStarted.current = true;
+      void runDemoReview();
     }
-  }, [retroDto, runReview, search, tab]);
+  }, [runDemoReview, search, tab]);
 
   const shareRun = useCallback(async () => {
     const shareHref = buildShareRunHref(nervous, retroDto?.trace_id ?? latestTrace);
@@ -329,105 +255,28 @@ export function ControlPageClient() {
       {tab === 'review' ? (
         <div className="rounded-xl border border-white/10 bg-slate-900/60 p-4 space-y-3">
           <h2 className="text-lg font-semibold">Review</h2>
-          <p className="text-sm text-slate-300">
-            Review a real slip by pasting ticket text or uploading a screenshot. The default
-            path runs OCR/parse + extract before postmortem. Demo review stays separate below.
-          </p>
-          <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto]">
-            <label className="space-y-1">
-              <span className="text-xs uppercase tracking-wide text-slate-400">Review input</span>
-              <textarea
-                value={reviewText}
-                onChange={(event) => {
-                  setReviewSourceType(reviewSourceType === 'screenshot_ocr' ? 'screenshot_ocr' : 'pasted_text');
-                  setReviewText(event.target.value);
-                }}
-                className="h-28 w-full rounded-lg border border-white/10 bg-slate-950/70 p-3 text-sm text-slate-100"
-                placeholder="Paste the real slip text you want to review…"
-              />
-            </label>
-            <div className="flex flex-col gap-2">
-              <input
-                ref={fileRef}
-                type="file"
-                accept="image/png,image/jpeg"
-                onChange={(event) => {
-                  void onUploadReviewFile(event);
-                }}
-                hidden
-              />
-              <select
-                value={outcome}
-                onChange={(e) => setOutcome(e.target.value as 'win' | 'loss' | 'push')}
-                className="rounded border border-white/20 bg-slate-950 px-2 py-2 text-sm"
-              >
-                <option value="win">Win</option>
-                <option value="loss">Loss</option>
-                <option value="push">Push</option>
+          <p className="text-sm text-slate-300">Real slips are reviewed in Ticket Autopsy. Screenshots and raw ticket text stay on this device.</p>
+          <Link href={nervous.toHref('/ingest', { entry: 'autopsy' })}
+            className="inline-flex min-h-11 items-center rounded-lg border border-cyan-400/50 px-4 text-sm">Review an old slip</Link>
+          <div className="flex flex-wrap gap-2">
+            <label className="flex items-center gap-2 text-sm">Sample outcome
+              <select value={outcome}
+                onChange={e => setOutcome(e.target.value as 'win' | 'loss' | 'push')}
+                className="rounded border border-white/20 bg-slate-950 px-2 py-2">
+                <option value="win">Win</option><option value="loss">Loss</option><option value="push">Push</option>
               </select>
-              <button
-                type="button"
-                onClick={() =>
-                  void runReview({
-                    text: reviewText,
-                    mode: reviewSourceType === 'screenshot_ocr' ? 'screenshot' : 'paste',
-                    sourceHint: reviewSourceType === 'screenshot_ocr' ? 'screenshot' : 'paste',
-                    inputLabel: reviewSourceType === 'screenshot_ocr' ? (reviewInputLabel || 'Screenshot review input') : 'Pasted review input',
-                    hadManualEdits: reviewSourceType === 'screenshot_ocr' && ocrExtractedText != null && reviewText.trim() !== ocrExtractedText.trim()
-                  })
-                }
-                disabled={reviewStatus === 'running' || !reviewText.trim()}
-                className="rounded bg-cyan-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {reviewStatus === 'running' ? 'Running review…' : reviewSourceType === 'screenshot_ocr' ? 'Run review from extracted text' : 'Run real review'}
-              </button>
-              <button
-                type="button"
-                onClick={() => fileRef.current?.click()}
-                disabled={reviewStatus === 'running'}
-                className="rounded-lg border border-white/20 px-3 py-2 text-sm text-slate-100 hover:bg-white/5 disabled:opacity-60"
-              >
-                Upload screenshot
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  void runReview({
-                    text: REVIEW_DEMO_SAMPLE_TEXT,
-                    mode: 'demo',
-                    sourceHint: 'demo',
-                    inputLabel: REVIEW_DEMO_SAMPLE_NAME
-                  })
-                }
-                disabled={reviewStatus === 'running'}
-                className="rounded border border-emerald-400/40 bg-emerald-500/10 px-3 py-2 text-sm font-medium text-emerald-100 disabled:opacity-60"
-              >
-                Run demo sample review
-              </button>
-            </div>
+            </label>
+            <button type="button" onClick={() => void runDemoReview()} disabled={reviewStatus === 'running'}
+              className="rounded border border-emerald-400/40 bg-emerald-500/10 px-3 py-2 text-sm font-medium text-emerald-100 disabled:opacity-60">
+              Run demo sample review
+            </button>
           </div>
-          <p className="text-xs text-slate-400">
-            Default review keeps the current bettor-loop continuity by reusing trace_id{' '}
-            {draftTraceId ?? nervous.trace_id ?? 'when available'} and slip_id{' '}
-            {draftSlipId ?? 'when available'}.
-          </p>
-          {ocrStatus ? <p className="text-xs text-slate-300">{ocrStatus}</p> : null}
-          {reviewSourceType === 'screenshot_ocr' ? (
-            <div className="rounded-lg border border-white/10 bg-slate-950/40 p-3 text-sm text-slate-300">
-              <p className="font-medium text-slate-100">Screenshot extraction preview</p>
-              <p className="mt-1 text-xs text-slate-400">Review the extracted text before postmortem. Edit anything that OCR missed, then rerun the real review.</p>
-              <p className="mt-2 text-xs text-slate-400">Retry tips: crop tighter around the slip, improve contrast, avoid partial screenshots, or paste the slip text directly if you have it.</p>
-              {ocrExtractedText ? (
-                <p className="mt-2 text-xs text-slate-400">Current source: screenshot OCR{reviewText.trim() !== ocrExtractedText.trim() ? ' · manual edits pending' : ''}</p>
-              ) : null}
-            </div>
-          ) : null}
           {reviewError ? (
             <div className="rounded-lg border border-rose-400/30 bg-rose-500/10 p-3 text-sm text-rose-100">
-              <p className="font-medium">Real review could not be parsed.</p>
+              <p className="font-medium">Demo review unavailable.</p>
               <p className="mt-1">{reviewError}</p>
               <p className="mt-1 text-xs text-rose-100/80">
-                Edit the extracted text and rerun when OCR is weak or partial. Demo review stays separate if you just want the sample flow.
+                Your real slips are not affected. You can still review them in Ticket Autopsy.
               </p>
             </div>
           ) : null}

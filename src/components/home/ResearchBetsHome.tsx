@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { NextGameBriefing } from '@/src/components/home/NextGameBriefing';
 import { TodayGamesExplorer } from '@/src/components/home/TodayGamesExplorer';
@@ -199,6 +199,17 @@ export function ResearchBetsHome() {
   const [failed, setFailed] = useState(false);
   const mounted = process.env.NEXT_PUBLIC_RESEARCHBETS_BASE_PATH === '/research-bets';
   const [researchOpened, setResearchOpened] = useState(false);
+  const researchDetails = useRef<HTMLDetailsElement | null>(null);
+  useEffect(() => {
+    const details = researchDetails.current;
+    if (!mounted || !details) return;
+    // Native details may already have been opened on streamed HTML before
+    // React attaches its handler. Do not leave a visibly open, empty section.
+    const openResearch = () => { if (details.open) setResearchOpened(true); };
+    openResearch();
+    details.addEventListener('toggle', openResearch);
+    return () => details.removeEventListener('toggle', openResearch);
+  }, [mounted]);
   const ResearchTools = mounted ? 'details' : 'div';
   const ResearchHeading = mounted ? 'h2' : 'h1';
   const [viewMode, setViewMode] = useState<ViewMode>('balanced');
@@ -325,7 +336,7 @@ export function ResearchBetsHome() {
         </header>}
 
         <ResearchTools className={mounted ? 'mx-auto mt-4 max-w-[960px]' : undefined}
-          onToggle={mounted ? (event) => { if ((event.currentTarget as HTMLDetailsElement).open) setResearchOpened(true); } : undefined}>
+          ref={mounted ? (element: HTMLElement | null) => { researchDetails.current = element instanceof HTMLDetailsElement ? element : null; } : undefined}>
         {mounted ? <summary className="min-h-11 cursor-pointer rounded-lg border border-[#263b56] bg-[#111c2e] px-4 py-3 text-sm font-semibold text-[#e1f0ff]">Explore games and ticket research</summary> : null}
         {(!mounted || researchOpened) ? <>
         <TodayGamesExplorer onExploreIdeas={() => setIdeasRequested(true)} />

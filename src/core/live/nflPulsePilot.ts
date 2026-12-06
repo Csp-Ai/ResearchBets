@@ -25,13 +25,13 @@ export type PilotSelection = z.infer<typeof pilotSelection>;
 export const pilotRequest = z.object({ game: pilotGame, selection: pilotSelection }).strict();
 
 export const pilotResult = z.discriminatedUnion('state', [
-  z.object({ state: z.literal('unknown'), reason: z.enum(['event', 'player', 'stale', 'provider']) }),
+  z.object({ state: z.literal('unknown'), reason: z.enum(['event', 'player', 'stale', 'provider', 'feed_game_state', 'feed_yards']) }),
   z.object({ state: z.literal('not_started') }),
   z.object({
     state: z.enum(['active', 'final_awaiting_grade']),
     playerId: positiveId,
     yards: z.number().int(),
-    needed: z.number().int().nonnegative(),
+    verification: z.literal('provider_reported'),
     observedAt: z.string().datetime(),
     clock: z.object({ quarter: z.number().int().min(1).max(4), timeRemainingSec: z.number().int().min(0).max(900), observedAt: z.string().datetime() }).optional(),
   }),
@@ -88,7 +88,7 @@ export function evaluateNflPilot(box: SportsDataNflBoxScore, game: PilotGame, se
   if (score.Status === 'Scheduled') return { state: 'not_started' };
   const live = score.Status === 'InProgress';
   const final = score.Status === 'Final' || score.Status === 'F/OT';
-  if (!live && !final) return { state: 'unknown', reason: 'provider' };
+  if (!live && !final) return { state: 'unknown', reason: 'feed_game_state' };
   const players = Array.isArray(box.PlayerGames) ? box.PlayerGames.filter(row =>
     row && typeof row.Name === 'string' && nameKey(row.Name) === nameKey(selection.player)) : [];
   const player = players.length === 1 ? players[0] : undefined;
@@ -100,7 +100,7 @@ export function evaluateNflPilot(box: SportsDataNflBoxScore, game: PilotGame, se
   }
   const yards = player.ReceivingYards;
   const observed = parsePilotObservedAt(player.Updated);
-  if (typeof yards !== 'number' || !Number.isInteger(yards)) return { state: 'unknown', reason: 'provider' };
+  if (typeof yards !== 'number' || !Number.isInteger(yards)) return { state: 'unknown', reason: 'feed_yards' };
   if (observed == null || !Number.isFinite(now) || observed > now ||
       (live && now - observed > liveFreshnessMs)) return { state: 'unknown', reason: 'stale' };
   const remaining = typeof score.TimeRemaining === 'string' ? /^(\d{1,2}):([0-5]\d)$/.exec(score.TimeRemaining) : null;
@@ -113,7 +113,9 @@ export function evaluateNflPilot(box: SportsDataNflBoxScore, game: PilotGame, se
   return {
     state: live ? 'active' : 'final_awaiting_grade',
     playerId: player.PlayerID as number,
-    yards, needed: Math.max(0, (selection.ladder ? selection.line : Math.floor(selection.line) + 1) - yards),
+    // Recency and an exact match do not corroborate the stat. Never calculate
+    // distance to the line from this single-source sample.
+    yards, verification: 'provider_reported',
     observedAt: new Date(observed).toISOString(),
     clock,
   };

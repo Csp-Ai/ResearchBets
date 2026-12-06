@@ -17,7 +17,9 @@ export default function LoginPage() {
   const router = useRouter();
   const nervous = useNervousSystem();
 
+  const walkthrough = process.env.NEXT_PUBLIC_BENDER_WALKTHROUGH === '1';
   const onMagicLink = async () => {
+    if (walkthrough) return;
     setBusy(true);
     setMessage(null);
     const supabase = getSupabaseBrowserClient();
@@ -31,6 +33,14 @@ export default function LoginPage() {
     setMessage(error ? 'Could not send login link yet.' : 'Check your email for your secure login link.');
     setBusy(false);
   };
+
+  if (walkthrough) return (
+    <section className="mx-auto max-w-md space-y-3 py-6">
+      <h1 className="text-2xl font-semibold">App sign-in is off in this walkthrough</h1>
+      <p className="text-sm text-slate-300">Vercel sign-in protects the preview. A ResearchBets account is not needed to try a sample slip.</p>
+      <Link href={nervous.toHref('/ingest')} className="underline">Import a sample slip</Link>
+    </section>
+  );
 
   return (
     <div className="mx-auto max-w-md space-y-4 py-6">

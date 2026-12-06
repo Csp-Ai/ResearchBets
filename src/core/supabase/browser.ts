@@ -17,6 +17,8 @@ export const getSupabaseBrowserClient = () => {
     throw new Error('Supabase browser client is only available in the browser runtime.');
   }
 
+  // The device walkthrough must never initialize the direct browser backend.
+  if (process.env.NEXT_PUBLIC_BENDER_WALKTHROUGH === '1') return null;
   if (browserClient) return browserClient;
 
   const { url, anonKey } = getPublicEnv();
