@@ -156,3 +156,57 @@ Complete privately scoped fixture storage and a real browser/phone OCR
 walkthrough. Add explicit contract types, quote provenance and verified odds
 provider coverage before enabling prediction-contract and SGP+ tickets for
 canonical X-Ray. No production deployment until the release checklist passes.
+
+## 2026-12-06 Pulse ticket identity hardening
+
+- A new screenshot batch, an explicit new pasted ticket, or replacing the
+  pasted source after saving begins a new ticket. Cropping/retrying the same
+  batch and correcting reviewed rows preserve the original identity. A resume
+  link that references a different ticket cannot silently reopen another draft.
+- Distinct reviewed tickets are retained even when their terms and save times
+  coincide. Pulse opens the requested saved ticket first and reveals the rest
+  of the local list in groups of five, within the existing 20-ticket cap.
+- No provider request, upload, grading, or cross-device sync is added.
+  Legacy tracking paths are outside this change. Live box-score fidelity,
+  cross-project preview access and physical iPhone Safari remain open.
+
+### Mounted Bender navigation and Sports entry
+
+The mounted site uses the parent Bender / Chris × Omar shell. The navigation
+label is Sports, while ResearchBets remains the workspace name. The CSS in
+`app/bender-shell.css` mirrors Bender's `site/bender-shell.css` so an isolated
+preview does not depend on the production site. Update the pair together.
+Mounted Sports leads with screenshot import, saved Pulse and old-slip review;
+game and ticket research open on demand. Standalone ResearchBets retains its
+previous entry. This change does not alter providers, screenshot handling,
+settlement, preview protection or production routing.
+
+### Ticket privacy and local Autopsy memory
+
+The legacy Track form now parses pasted text and screenshot OCR with the same
+on-device parser as Intake. Raw text stays in the edit view, is not sent to
+the legacy parser, and is not included in saved tracking records. Live polling
+now transmits only the ticket and selection fields needed for provider matching;
+old complete ticket shapes are accepted but their extra fields are discarded.
+Control sends only the labelled demo sample. For real old slips it links to
+canonical Intake and Autopsy. The compatibility text-parsing API still exists
+for explicit callers; it is not used by those real-slip browser flows.
+
+Autopsy reviews are not saved automatically. The user can opt in to save the
+reviewed selection terms and self-reported marks on that browser, capped at 20.
+The Review page can reopen them after the original draft is gone. Corrections
+to selection terms do not inherit the old marks. The local store contains no
+raw screenshot, OCR, source artifact IDs, or payouts and is separate from
+verified grades, analytics, and performance history. No cross-device sync.
+
+### v2.1 integration checkpoint
+
+This non-production integration includes the evidence, local import, NFL
+Pulse, Autopsy, ticket identity, shared shell, and privacy/memory stack
+(#352–#357 and #359). It excludes #358's offline walkthrough packaging and
+the older #347/#348 alternatives. No provider credentials, feature flags or
+security settings are changed here. Do not merge to main until the paired
+release candidate is verified, an actual iPhone passes the walkthrough,
+live receiving-yard progress is compared to the game source, and hosted
+checks run on the exact head. Local device notes and ungraded stats are not
+settlement evidence.

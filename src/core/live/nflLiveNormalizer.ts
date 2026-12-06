@@ -1,4 +1,3 @@
-import type { MarketType } from '@/src/core/markets/marketType';
 
 export type NflLiveMarket =
   | 'passing_yards'
@@ -20,7 +19,7 @@ export type SportsDataNflBoxScore = {
   PlayerGames?: SportsDataNflPlayerGame[] | null;
 };
 
-const NFL_LIVE_MARKETS = new Set<MarketType>([
+const NFL_LIVE_MARKETS: ReadonlySet<string> = new Set<NflLiveMarket>([
   'passing_yards',
   'passing_tds',
   'rushing_yards',
@@ -119,7 +118,7 @@ const canonicalNflTeamCode = (value: string): string | undefined => {
   return NFL_TEAM_CODES.has(normalized) ? normalized : undefined;
 };
 
-export const isSupportedNflLiveMarket = (market: MarketType): market is NflLiveMarket =>
+export const isSupportedNflLiveMarket = (market: string): market is NflLiveMarket =>
   NFL_LIVE_MARKETS.has(market);
 
 export const normalizeNflPlayerName = (value: string): string => {

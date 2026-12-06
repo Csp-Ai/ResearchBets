@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { NextGameBriefing } from '@/src/components/home/NextGameBriefing';
 import { TodayGamesExplorer } from '@/src/components/home/TodayGamesExplorer';
@@ -197,6 +197,21 @@ export function ResearchBetsHome() {
   const [loading, setLoading] = useState(false);
   const [ideasRequested, setIdeasRequested] = useState(false);
   const [failed, setFailed] = useState(false);
+  const mounted = process.env.NEXT_PUBLIC_RESEARCHBETS_BASE_PATH === '/research-bets';
+  const [researchOpened, setResearchOpened] = useState(false);
+  const researchDetails = useRef<HTMLDetailsElement | null>(null);
+  useEffect(() => {
+    const details = researchDetails.current;
+    if (!mounted || !details) return;
+    // Native details may already have been opened on streamed HTML before
+    // React attaches its handler. Do not leave a visibly open, empty section.
+    const openResearch = () => { if (details.open) setResearchOpened(true); };
+    openResearch();
+    details.addEventListener('toggle', openResearch);
+    return () => details.removeEventListener('toggle', openResearch);
+  }, [mounted]);
+  const ResearchTools = mounted ? 'details' : 'div';
+  const ResearchHeading = mounted ? 'h2' : 'h1';
   const [viewMode, setViewMode] = useState<ViewMode>('balanced');
 
   useEffect(() => {
@@ -269,7 +284,7 @@ export function ResearchBetsHome() {
   const qualified = payload?.ideas.length ?? 0;
 
   return (
-    <main className="min-h-screen overflow-x-hidden bg-[#03060a] text-white">
+    <main className={`min-h-screen overflow-x-hidden text-white ${mounted ? 'bg-[#0a101e]' : 'bg-[#03060a]'}`}>
       <style jsx>{`
         .ambient-grid {
           background-image:
@@ -296,7 +311,21 @@ export function ResearchBetsHome() {
       </div>
 
       <div className="relative mx-auto max-w-7xl px-4 pb-32 pt-4 sm:px-6">
-        <header className="flex items-center justify-between">
+        {mounted ? (
+          <section className="mx-auto max-w-[960px] space-y-3 rounded-2xl border border-[#263b56] bg-[#111c2e] p-5" aria-label="Sports workspace">
+            <p className="text-xs font-bold uppercase tracking-widest text-[#80beff]">Sports · ResearchBets</p>
+            <h1 className="text-3xl font-bold tracking-tight">Follow your ticket</h1>
+            <p className="max-w-lg text-sm leading-6 text-[#9db1cc]">Import a screenshot, confirm each selection, and see what Pulse can verify. A game stat is not a sportsbook grade.</p>
+            <div className="grid gap-2 sm:flex sm:flex-wrap">
+              <Link href={nervous.toHref('/ingest', { entry: 'bender' })}
+                className="inline-flex min-h-11 items-center justify-center rounded-lg bg-[#80beff] px-4 text-sm font-bold text-[#0a101e]">Import a screenshot</Link>
+              <Link href={nervous.toHref('/pulse')}
+                className="inline-flex min-h-11 items-center justify-center rounded-lg border border-[#486886] px-4 text-sm font-semibold text-[#e1f0ff]">Open Pulse</Link>
+              <Link href={nervous.toHref('/ingest', { entry: 'autopsy' })}
+                className="inline-flex min-h-11 items-center justify-center rounded-lg border border-[#486886] px-4 text-sm font-semibold text-[#e1f0ff]">Review an old slip</Link>
+            </div>
+          </section>
+        ) : <header className="flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="grid h-10 w-10 place-items-center rounded-[14px] border border-cyan-100/[0.12] bg-white/[0.035] text-[13px] font-black shadow-[0_0_30px_rgba(34,211,238,.08)]">R</div>
             <div>
@@ -304,8 +333,12 @@ export function ResearchBetsHome() {
               <div className="text-[9px] uppercase tracking-[0.2em] text-slate-600">Decision intelligence</div>
             </div>
           </div>
-        </header>
+        </header>}
 
+        <ResearchTools className={mounted ? 'mx-auto mt-4 max-w-[960px]' : undefined}
+          ref={mounted ? (element: HTMLElement | null) => { researchDetails.current = element instanceof HTMLDetailsElement ? element : null; } : undefined}>
+        {mounted ? <summary className="min-h-11 cursor-pointer rounded-lg border border-[#263b56] bg-[#111c2e] px-4 py-3 text-sm font-semibold text-[#e1f0ff]">Explore games and ticket research</summary> : null}
+        {(!mounted || researchOpened) ? <>
         <TodayGamesExplorer onExploreIdeas={() => setIdeasRequested(true)} />
 
         <section id="research-ideas" className="relative mt-5 overflow-hidden rounded-[32px] border border-white/[0.07] bg-[linear-gradient(145deg,rgba(12,18,29,.9),rgba(5,8,13,.94))] px-5 py-7 shadow-[0_35px_120px_rgba(0,0,0,.45)] sm:px-8 sm:py-10">
@@ -318,12 +351,12 @@ export function ResearchBetsHome() {
               NFL / verified-market idea generator
             </div>
 
-            <h1 className="mt-4 max-w-3xl text-[42px] font-semibold leading-[0.94] tracking-[-0.062em] sm:text-[64px] lg:text-[76px]">
+            <ResearchHeading className="mt-4 max-w-3xl text-[42px] font-semibold leading-[0.94] tracking-[-0.062em] sm:text-[64px] lg:text-[76px]">
               {!ideasRequested ? 'Explore NFL markets.' : loading ? 'Scanning the NFL board.' : games === 0 ? 'No live NFL slate yet.' : `I scanned ${games} games.`}
               <span className="block bg-gradient-to-r from-white via-cyan-100 to-slate-400 bg-clip-text text-transparent">
                 {games === 0 && !loading ? 'Your sportsbook ticket still works.' : 'Explore NFL markets backed by available data.'}
               </span>
-            </h1>
+            </ResearchHeading>
 
             <p className="mt-5 max-w-2xl text-[15px] leading-7 text-slate-400 sm:text-[16px]">
               {games === 0 && !loading
@@ -532,9 +565,11 @@ export function ResearchBetsHome() {
             </div>
           </section>
         ) : null}
+        </> : null}
+        </ResearchTools>
       </div>
 
-      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-white/[0.08] bg-[#05080d]/[0.90] px-3 py-3 backdrop-blur-2xl">
+      {(!mounted || selectedCount >= 2) ? <div className="fixed inset-x-0 bottom-0 z-40 border-t border-white/[0.08] bg-[#05080d]/[0.90] px-3 py-3 backdrop-blur-2xl">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="text-[11px] font-semibold text-slate-100">{selectedCount ? `${selectedCount} legs selected` : qualified >= 2 ? 'Build a ticket in one tap' : 'Already have a ticket?'}</div>
@@ -551,7 +586,7 @@ export function ResearchBetsHome() {
             <Link href={nervous.toHref('/ingest', { sport: 'NFL' })} className="shrink-0 rounded-xl bg-white px-4 py-3 text-[11px] font-bold text-[#081018]">Scan ticket</Link>
           )}
         </div>
-      </div>
+      </div> : null}
     </main>
   );
 }

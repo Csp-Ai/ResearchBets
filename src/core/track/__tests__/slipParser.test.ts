@@ -3,6 +3,45 @@ import { describe, expect, it } from 'vitest';
 import { parseSlipTextToLegs } from '@/src/core/track/slipParser';
 
 describe('parseSlipTextToLegs', () => {
+  it('prefers two priced moneyline detail rows over a standard parlay header and summary', () => {
+    const legs = parseSlipTextToLegs([
+      '2 Leg Parlay +2468',
+      '75 PTS PENDING',
+      'ABC MONEYLINE, CENTRAL STATE MONEYLINE',
+      'Rival 13',
+      'ABC 7',
+      'ABC +310',
+      'MONEYLINE',
+      'Central State 6',
+      'Other State 3',
+      'Central State +230',
+      'MONEYLINE',
+    ].join('\n'), 'screenshot');
+    expect(legs.map(({ player, marketType, odds, league, gameId }) =>
+      [player, marketType, odds, league, gameId])).toEqual([
+      ['ABC', 'moneyline', '+310', 'Unknown', undefined],
+      ['Central State', 'moneyline', '+230', 'Unknown', undefined]
+    ]);
+  });
+
+  it('recognizes unpriced Kalshi win rows and removes only known leading OCR icons', () => {
+    const legs = parseSlipTextToLegs([
+      'Combo • 5 Markets', 'College Basketball', 'River State vs Central State',
+      '7] River State to win —', '[] Bay University', 'To win', '—',
+      '@ Central State to win 43%', '® North College to win', '27%',
+      '& Lake State to win 999%', '2 Pond State to win -'
+    ].join('\n'), 'screenshot');
+    expect(legs.map(({ player, quotedContractPercent, marketType, league, odds }) =>
+      [player, quotedContractPercent, marketType, league, odds])).toEqual([
+      ['River State', undefined, 'moneyline', 'NCAAB', undefined],
+      ['Bay University', undefined, 'moneyline', 'NCAAB', undefined],
+      ['Central State', 43, 'moneyline', 'NCAAB', undefined],
+      ['North College', 27, 'moneyline', 'NCAAB', undefined],
+      ['Lake State', undefined, 'moneyline', 'NCAAB', undefined],
+      ['Pond State', undefined, 'moneyline', 'NCAAB', undefined],
+    ]);
+  });
+
   it('normalizes NFL yardage props instead of falling back to points', () => {
     const legs = parseSlipTextToLegs(
       [

@@ -1,46 +1,10 @@
 import { NextResponse } from 'next/server';
-import { z } from 'zod';
 
 import { CANONICAL_KEYS } from '@/src/core/env/keys';
 import { readString } from '@/src/core/env/read.server';
 import { fetchSportsDataNflLiveProgress } from '@/src/core/live/sportsDataNflLive.server';
 import { asMarketType } from '@/src/core/markets/marketType';
-import type { TrackedTicket } from '@/src/core/track/types';
-
-const legSchema = z.object({
-  legId: z.string().min(1),
-  league: z.string().default('NFL'),
-  gameId: z.string().optional(),
-  teams: z.string().optional(),
-  player: z.string().min(1),
-  rawPlayer: z.string().optional(),
-  marketType: z.string().min(1),
-  marketLabel: z.string().optional(),
-  threshold: z.number(),
-  direction: z.enum(['over', 'under']).default('over'),
-  odds: z.string().optional(),
-  source: z.string().default('tracked'),
-  parseConfidence: z.enum(['high', 'medium', 'low']).default('medium'),
-  needsReview: z.boolean().optional(),
-  rawText: z.string().optional(),
-  ladder: z.boolean().optional(),
-});
-
-const ticketSchema = z.object({
-  ticketId: z.string().min(1),
-  createdAt: z.string().min(1),
-  sourceHint: z.string().min(1),
-  rawSlipText: z.string(),
-  cashoutAvailable: z.boolean().optional(),
-  cashoutValue: z.number().optional(),
-  mode: z.enum(['demo', 'cache', 'live']).optional(),
-  legs: z.array(legSchema),
-});
-
-const schema = z.object({
-  tickets: z.array(ticketSchema),
-  mode: z.enum(['demo', 'cache', 'live']).optional(),
-});
+import { liveTicketRequest, type LiveLookupTicket } from '@/src/core/track/liveTicketRequest';
 
 function hashToUnit(input: string) {
   let hash = 2166136261;
@@ -51,7 +15,7 @@ function hashToUnit(input: string) {
   return (hash >>> 0) / 4294967295;
 }
 
-function buildDeterministicDemoUpdates(tickets: TrackedTicket[]) {
+function buildDeterministicDemoUpdates(tickets: LiveLookupTicket[]) {
   const updates: Record<string, { currentValue: number; liveMargin: number; elapsedGameMinutes: number; quarter: 1 | 2 | 3 | 4 }> = {};
 
   for (const ticket of tickets) {
@@ -72,7 +36,7 @@ function buildDeterministicDemoUpdates(tickets: TrackedTicket[]) {
   return updates;
 }
 
-function buildDemoCoverage(tickets: TrackedTicket[]) {
+function buildDemoCoverage(tickets: LiveLookupTicket[]) {
   const coverage: Record<string, { coverage: 'full' | 'partial' | 'none'; legs: Record<string, { coverage: 'covered' | 'missing'; reason?: 'no_game_id' | 'provider_unavailable' | 'unsupported_market' }> }> = {};
 
   for (const ticket of tickets) {
@@ -100,7 +64,7 @@ function buildDemoCoverage(tickets: TrackedTicket[]) {
 }
 
 export async function POST(request: Request) {
-  const parsed = schema.safeParse(await request.json().catch(() => null));
+  const parsed = liveTicketRequest.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
     return NextResponse.json(
       { ok: false, error: { code: 'invalid_payload', message: 'Invalid tickets payload.' } },
@@ -114,7 +78,7 @@ export async function POST(request: Request) {
     requestedMode === 'live' ||
     ticketRequestsLive ||
     (!requestedMode && readString(CANONICAL_KEYS.LIVE_MODE) === '1');
-  const tickets = parsed.data.tickets as TrackedTicket[];
+  const tickets = parsed.data.tickets;
 
   if (liveRequested) {
     const live = await fetchSportsDataNflLiveProgress(tickets);

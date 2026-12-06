@@ -1,3 +1,4 @@
+import { isReviewedImport } from '@/src/core/live/reviewedTicketFollow';
 import { normalizeLineage } from '@/src/core/lineage/lineage';
 import type {
   TrackedTicket,
@@ -15,7 +16,12 @@ type TrackedTicketStore = {
   tickets: TrackedTicket[];
 };
 
-function migrateTicket(ticket: TrackedTicket): TrackedTicket {
+function migrateTicket(input: TrackedTicket): TrackedTicket {
+  const ticket: TrackedTicket = {
+    ...input,
+    rawSlipText: '',
+    legs: input.legs.map(({ rawText: _raw, rawPlayer: _player, ...leg }) => leg),
+  };
   if (!ticket.trace_id) return ticket;
   const lineage = normalizeLineage({
     trace_id: ticket.trace_id,
@@ -97,6 +103,9 @@ export function saveTrackedTicket(ticket: TrackedTicket, options?: { replaceTick
   const deduped = store.tickets.filter((item) => {
     if (options?.replaceTicketId && item.ticketId === options.replaceTicketId) return false;
     if (item.ticketId === migrated.ticketId) return false;
+    // Distinct reviewed imports are separate tickets, even if the terms and
+    // save millisecond are identical. A correction still matches by ticketId.
+    if (item.slip_id && migrated.slip_id && isReviewedImport(item) && isReviewedImport(migrated)) return true;
     return normalizeLegSignature(item) !== signature;
   });
   deduped.unshift(migrated);
