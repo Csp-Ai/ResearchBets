@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { XRayBriefing } from '@/src/components/xray/XRayBriefing';
 import { useNervousSystem } from '@/src/components/nervous/NervousSystemContext';
 import { SUPPORTED_MARKET_TYPES, type MarketType } from '@/src/core/markets/marketType';
-import type { TicketEvidence, TicketEvidenceRequest, TicketEvidenceResponse } from '@/src/core/run/ticketEvidence';
+import { reviewedEvidenceBrief, type ReviewedEvidenceBrief, type TicketEvidence, type TicketEvidenceRequest, type TicketEvidenceResponse } from '@/src/core/run/ticketEvidence';
 import type { ConfirmedIngestionLeg, DraftSlipIngestion } from '@/src/core/slips/draftSlipStore';
 import { buildSlipStructureReport } from '@/src/core/slips/slipIntelligence';
 import { screenshotCoverage } from '@/src/core/track/screenshotTicketMetadata';
@@ -40,6 +40,7 @@ function EvidenceDetails({ evidence, pending, leg }: {
   if (leg.unsupportedMarket) return <p>Data unavailable. This exact contract requires a dedicated market adapter.</p>;
   if (pending) return <p role="status">Checking authorized data sources…</p>;
 
+  const dates = evidence?.history?.games.map(game => game.date.slice(0, 10)).sort();
   return (
     <div className="space-y-2">
       <p><strong>Matchup and schedule.</strong>{' '}
@@ -64,6 +65,7 @@ function EvidenceDetails({ evidence, pending, leg }: {
             <ul className="mt-1 list-disc space-y-1 pl-5">
               {evidence.history.games.map((game, index) => <li key={`${game.date}-${index}`}>{game.date.slice(0, 10)} · {game.value}</li>)}
             </ul>
+            {dates?.length ? <p>Sample: {dates.length} game logs, {dates[0]} to {dates.at(-1)}. Not complete coverage.</p> : null}
             <p className="mt-1">These games may differ in opponent, role, minutes and rest. Check those factors before comparing them with the ticket.</p>
           </>
         ) : null}
@@ -72,32 +74,64 @@ function EvidenceDetails({ evidence, pending, leg }: {
   );
 }
 
+type ContextState = {
+  legs: DraftSlipIngestion['confirmedLegs'];
+  status: 'ready' | 'unavailable';
+  result?: TicketEvidenceResponse;
+};
+function SourceCoverage({ brief, confirmed }: { brief: ReviewedEvidenceBrief; confirmed: number }) {
+  return (
+    <details className="rounded-lg border border-white/10 bg-slate-950/50 px-3">
+      <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold text-slate-100">
+        Source coverage · {brief.checkedSelections} of {confirmed} confirmed selections checked
+      </summary>
+      <div className="space-y-3 pb-3 text-sm leading-6 text-slate-300">
+        {brief.facts.length > 0 ? (
+          <div>
+            <h3 className={label}>What sources support</h3>
+            <ul className="list-disc space-y-1 pl-5">
+              {brief.facts.map((fact, index) => (
+                <li key={index}>{fact.text} <span className="text-slate-400">Source: {fact.source}.</span></li>
+              ))}
+            </ul>
+          </div>
+        ) : <p>No independent observations were available. That is not evidence against a selection.</p>}
+        <div>
+          <h3 className={label}>What remains unverified</h3>
+          <ul className="list-disc space-y-1 pl-5">
+            {brief.gaps.map((gap) => <li key={gap.code}>{gap.text}</li>)}
+          </ul>
+        </div>
+        <p>Open a selection below for its source timestamps and available game logs.</p>
+      </div>
+    </details>
+  );
+}
+
 export function ReviewedTicketXRay({ ingestion }: { ingestion: DraftSlipIngestion }) {
   const nervous = useNervousSystem();
-  const [evidence, setEvidence] = useState<TicketEvidenceResponse>();
-  const [pending, setPending] = useState(true);
+  const [context, setContext] = useState<ContextState>();
   const legs = ingestion.confirmedLegs;
+  // A prior ticket's async result must never flash on a newly reviewed ticket.
+  const current = context?.legs === legs ? context : undefined;
+  const eligible = useMemo<TicketEvidenceRequest['legs']>(() => legs.flatMap((leg) => {
+    const market = SUPPORTED_MARKET_TYPES.find((item: MarketType) => item === leg.marketType);
+    if (leg.unsupportedMarket || !market || !['NBA', 'NFL'].includes(leg.league)) return [];
+    return [{ id: leg.legId, league: leg.league, market, player: leg.player, matchup: leg.teams }];
+  }).slice(0, 30), [legs]);
+  const pending = eligible.length > 0 && !current;
+  const evidence = current?.result;
   const metadata = ingestion.ticketMetadata;
   const recognized = ingestion.recognizedLegCount ?? legs.length;
   const coverage = metadata && screenshotCoverage(metadata, recognized);
   const mode = coverage?.incomplete ? 'incomplete' : ingestion.analysisMode ?? 'research_only';
 
   useEffect(() => {
+    if (!eligible.length) return;
     const abort = new AbortController();
-    const eligible: TicketEvidenceRequest['legs'] = legs.flatMap((leg) => {
-      const market = SUPPORTED_MARKET_TYPES.find((item: MarketType) => item === leg.marketType);
-      if (leg.unsupportedMarket || !market || !['NBA', 'NFL'].includes(leg.league)) return [];
-      return [{ id: leg.legId, league: leg.league, market, player: leg.player, matchup: leg.teams }];
-    }).slice(0, 30);
-    if (!eligible.length) {
-      setPending(false);
-      return;
-    }
-    setPending(true);
-    setEvidence(undefined);
     const deadline = setTimeout(() => {
       abort.abort();
-      setPending(false);
+      setContext({ legs, status: 'unavailable' });
     }, 10_000);
     void fetch('/api/run/ticket-evidence', {
       method: 'POST',
@@ -105,27 +139,37 @@ export function ReviewedTicketXRay({ ingestion }: { ingestion: DraftSlipIngestio
       signal: abort.signal,
       body: JSON.stringify({ legs: eligible } satisfies TicketEvidenceRequest)
     }).then(async (response) => {
-      if (!response.ok) return;
-      const result = await response.json() as TicketEvidenceResponse;
-      if (!abort.signal.aborted) setEvidence(result);
+      if (!response.ok) {
+        if (!abort.signal.aborted) setContext({ legs, status: 'unavailable' });
+        return;
+      }
+      const result = await response.json() as TicketEvidenceResponse | null;
+      if (abort.signal.aborted) return;
+      if (!result?.byLegId || typeof result.byLegId !== 'object' || Array.isArray(result.byLegId)) {
+        setContext({ legs, status: 'unavailable' });
+        return;
+      }
+      const received = reviewedEvidenceBrief.safeParse(result.sourceBrief);
+      const matchingBrief = received.success && received.data.checkedSelections === eligible.length
+        ? received.data : undefined;
+      setContext({ legs, status: 'ready', result: { byLegId: result.byLegId, sourceBrief: matchingBrief } });
     }).catch(() => {
-      // Unavailable evidence remains explicit for each selection.
+      if (!abort.signal.aborted) setContext({ legs, status: 'unavailable' });
     }).finally(() => {
       clearTimeout(deadline);
-      if (!abort.signal.aborted) setPending(false);
     });
     return () => {
       clearTimeout(deadline);
       abort.abort();
     };
-  }, [legs]);
+  }, [eligible, legs]);
 
   const structure = useMemo(() => buildSlipStructureReport(legs.map((leg) => ({
     id: leg.legId, player: leg.player, market: leg.unsupportedMarket ? 'unsupported' : leg.marketType,
     game: leg.teams?.trim().toLowerCase()
   }))), [legs]);
   const shared = structure.correlation_edges.find((edge) => edge.kind === 'same_player') ?? structure.correlation_edges[0];
-  const hasEvidence = Object.values(evidence?.byLegId ?? {}).some((item) => item.event || item.history || item.injuries);
+  const hasEvidence = Object.values(evidence?.byLegId ?? {}).some((item) => item?.event || item?.history || item?.injuries);
   const pressure = mode === 'incomplete'
     ? ingestion.coverageNote ?? coverage?.note ?? 'Parts of the ticket still need review.'
     : shared?.reason ?? (mode === 'research_only'
@@ -154,7 +198,7 @@ export function ReviewedTicketXRay({ ingestion }: { ingestion: DraftSlipIngestio
           {mode === 'incomplete' ? 'The full ticket construction remains unknown. '
             : mode === 'research_only' ? 'Selected markets can be researched individually. Combined probability, payout estimates and expected value are unavailable. '
               : 'The reviewed ticket is eligible for conventional structural analysis. Original prices are available in each leg. '}
-          {pending ? 'Checking independent data sources.' : hasEvidence ? 'Available source evidence is listed by selection.' : 'Data unavailable from independent sources for these selections.'}
+          {pending ? 'Checking independent data sources.' : !eligible.length ? 'None of the confirmed selections are covered by the independent source adapters.' : hasEvidence ? 'Available source evidence is listed by selection.' : 'Data unavailable from independent sources for these selections.'}
         </p>
       </section>
       <section className="space-y-2">
@@ -166,6 +210,7 @@ export function ReviewedTicketXRay({ ingestion }: { ingestion: DraftSlipIngestio
         <p className="text-sm leading-6 text-slate-200">{action}</p>
         {mode === 'incomplete' ? <Link className={linkStyle} href={nervous.toHref('/ingest', { resume: '1' })}>Return to ticket review</Link> : null}
       </section>
+      {evidence?.sourceBrief ? <SourceCoverage brief={evidence.sourceBrief} confirmed={legs.length} /> : null}
       <section className="space-y-2 border-t border-white/10 pt-4">
         <h2 className={label}>Inspect Each Leg</h2>
         {legs.map((leg) => {
