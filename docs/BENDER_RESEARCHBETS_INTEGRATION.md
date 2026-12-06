@@ -169,3 +169,14 @@ canonical X-Ray. No production deployment until the release checklist passes.
 - No provider request, upload, grading, or cross-device sync is added.
   Legacy tracking paths are outside this change. Live box-score fidelity,
   cross-project preview access and physical iPhone Safari remain open.
+
+### Mounted Bender navigation and Sports entry
+
+The mounted site uses the parent Bender / Chris × Omar shell. The navigation
+label is Sports, while ResearchBets remains the workspace name. The CSS in
+`app/bender-shell.css` mirrors Bender's `site/bender-shell.css` so an isolated
+preview does not depend on the production site. Update the pair together.
+Mounted Sports leads with screenshot import, saved Pulse and old-slip review;
+game and ticket research open on demand. Standalone ResearchBets retains its
+previous entry. This change does not alter providers, screenshot handling,
+settlement, preview protection or production routing.

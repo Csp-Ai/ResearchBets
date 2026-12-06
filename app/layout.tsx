@@ -13,9 +13,11 @@ import { BenderParentNav } from '@/src/components/navigation/BenderParentNav';
 
 import './globals.css';
 import '../public/cockpit-v2.css';
+import './bender-shell.css';
 
 export const metadata: Metadata = {
-  title: 'ResearchBets — Build. Check. Improve.',
+  title: process.env.NEXT_PUBLIC_RESEARCHBETS_BASE_PATH === '/research-bets'
+    ? 'Bender | Sports' : 'ResearchBets | Build. Check. Improve.',
   description: 'Anonymous-first AI sports betting research platform.'
 };
 
