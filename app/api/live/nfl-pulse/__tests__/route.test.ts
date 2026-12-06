@@ -3,7 +3,7 @@ import { GET, POST } from '../route';
 
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
-const game = { id: 91, scoreId: 93, date: '2026-12-06', away: 'SEA', home: 'ARI' };
+const game = { id: 91, scoreId: 93, gameKey: 'game-key', date: '2026-12-06', away: 'SEA', home: 'ARI' };
 const path = 'https://protected.example/api/live/nfl-pulse';
 const input = { game, selection: { player: 'Example Receiver', line: 49.5, ladder: false } };
 const post = (body: object) => POST(new Request(path, { method: 'POST', body: JSON.stringify(body) }));
@@ -22,11 +22,11 @@ it('verifies the chosen game and fresh player stat against provider fixtures wit
   vi.useFakeTimers(); vi.setSystemTime(new Date('2026-12-06T23:00:00Z'));
   vi.stubEnv('VERCEL_ENV', 'preview'); vi.stubEnv('PULSE_NFL_PILOT_LIVE', '1');
   vi.stubEnv('SPORTSDATA_API_KEY', 'fixture');
-  const score = { GameID: 91, ScoreID: 93, Day: game.date, AwayTeam: 'SEA', HomeTeam: 'ARI', Status: 'InProgress' };
+  const score = { GlobalGameID: 91, GameKey: 'game-key', ScoreID: 93, Day: game.date, AwayTeam: 'SEA', HomeTeam: 'ARI', Status: 'InProgress' };
   const provider = vi.fn(async (url: string) => new Response(JSON.stringify(
-    url.includes('ScoresByDate') ? [score, { ...score, ScoreID: 99, GameID: 99, Day: '2026-12-05' }] : {
+    url.includes('ScoresByDate') ? [score, { ...score, ScoreID: 99, GlobalGameID: 99, Day: '2026-12-05' }] : {
       Score: score, PlayerGames: [{ Name: 'Example Receiver', PlayerID: 92, Team: 'SEA', ReceivingYards: 42,
-        Updated: '2026-12-06T17:59:59', GameID: 91 }],
+        Updated: '2026-12-06T17:59:59', GlobalGameID: 91, GameKey: 'game-key' }],
     }
   )));
   vi.stubGlobal('fetch', provider);

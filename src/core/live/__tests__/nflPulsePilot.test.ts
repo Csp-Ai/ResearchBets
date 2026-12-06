@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { evaluateNflPilot, parsePilotGame, parsePilotObservedAt, pilotRequest, selectionForPilot, type PilotGame } from '../nflPulsePilot';
 import type { TrackedTicketLeg } from '@/src/core/track/types';
 
-const game: PilotGame = { id: 10, scoreId: 18, date: '2026-12-06', away: 'SEA', home: 'ARI' };
+const game: PilotGame = { id: 10, scoreId: 18, gameKey: 'game-key', date: '2026-12-06', away: 'SEA', home: 'ARI' };
 const now = Date.parse('2026-12-06T23:00:00Z');
-const score = { GameID: 10, ScoreID: 18, Day: '2026-12-06T00:00:00', AwayTeam: 'SEA', HomeTeam: 'ARI',
+const score = { GlobalGameID: 10, ScoreID: 18, Day: '2026-12-06T00:00:00', AwayTeam: 'SEA', HomeTeam: 'ARI',
   Status: 'InProgress', GameKey: 'game-key', Quarter: '3', TimeRemaining: '4:03', LastUpdated: '2026-12-06T17:59:55' };
-const player = { Name: 'Example Receiver', Team: 'SEA', PlayerID: 11, GameID: 10, GameKey: 'game-key',
+const player = { Name: 'Example Receiver', Team: 'SEA', PlayerID: 11, GlobalGameID: 10, GameKey: 'game-key',
   ReceivingYards: 42, Updated: '2026-12-06T17:59:55' };
 const selection = { player: 'Example Receiver', line: 49.5, ladder: false };
 const box = { Score: score, PlayerGames: [player] };
@@ -29,14 +29,14 @@ describe('Pulse NFL receiving-yards pilot', () => {
     expect(evaluateNflPilot(box, game, { ...selection, line: 50, ladder: true }, now)).toMatchObject({ needed: 8 });
   });
 
-  it.each([{ id: 100 }, { scoreId: 19 }, { date: '2026-12-07' }, { away: 'SF' }, { home: 'MIN' }])(
+  it.each([{ id: 100 }, { scoreId: 19 }, { gameKey: 'different' }, { date: '2026-12-07' }, { away: 'SF' }, { home: 'MIN' }])(
     'rejects a mismatch even when the player name is present: %j', changes => {
       expect(evaluateNflPilot(box, { ...game, ...changes }, selection, now)).toEqual({ state: 'unknown', reason: 'event' });
     });
 
   it('rejects near names, duplicate names, wrong player team and cross-event player rows', () => {
     for (const rows of [[{ ...player, Name: 'Other Example Receiver' }], [player, { ...player, PlayerID: 12 }],
-      [{ ...player, Team: 'MIN' }], [{ ...player, GameID: 999 }]]) {
+      [{ ...player, Team: 'MIN' }], [{ ...player, GlobalGameID: 999 }]]) {
       expect(evaluateNflPilot({ ...box, PlayerGames: rows }, game, selection, now)).toEqual({ state: 'unknown', reason: 'player' });
     }
   });

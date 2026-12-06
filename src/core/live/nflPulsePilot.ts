@@ -8,6 +8,7 @@ export const pilotDate = z.string().date();
 export const pilotGame = z.object({
   id: positiveId,
   scoreId: positiveId,
+  gameKey: z.string().regex(/^[A-Za-z0-9-]{1,20}$/),
   date: pilotDate,
   away: team,
   home: team,
@@ -50,7 +51,7 @@ export function parsePilotGame(raw: unknown, date: string): PilotGame | null {
   const s = raw as Record<string, unknown>;
   const day = typeof s.Day === 'string' ? s.Day.slice(0, 10) : null;
   if (day !== date || s.Deleted === true || s.Status === 'Canceled' || s.Status === 'Postponed') return null;
-  const data = pilotGame.safeParse({ id: s.GameID, scoreId: s.ScoreID, date, away: s.AwayTeam, home: s.HomeTeam });
+  const data = pilotGame.safeParse({ id: s.GlobalGameID, scoreId: s.ScoreID, gameKey: s.GameKey, date, away: s.AwayTeam, home: s.HomeTeam });
   return data.success && data.data.home !== data.data.away ? data.data : null;
 }
 
@@ -82,7 +83,7 @@ const nameKey = (s: string) => s.normalize('NFC').trim().replace(/\s+/g, ' ').to
 export function evaluateNflPilot(box: SportsDataNflBoxScore, game: PilotGame, selection: PilotSelection, now: number): PilotResult {
   const score = box?.Score;
   const actual = parsePilotGame(score, game.date);
-  if (!score || !actual || actual.id !== game.id || actual.scoreId !== game.scoreId ||
+  if (!score || !actual || actual.id !== game.id || actual.scoreId !== game.scoreId || actual.gameKey !== game.gameKey ||
       actual.away !== game.away || actual.home !== game.home) return { state: 'unknown', reason: 'event' };
   if (score.Status === 'Scheduled') return { state: 'not_started' };
   const live = score.Status === 'InProgress';
@@ -93,8 +94,8 @@ export function evaluateNflPilot(box: SportsDataNflBoxScore, game: PilotGame, se
   const player = players.length === 1 ? players[0] : undefined;
   if (!player || !positiveId.safeParse(player.PlayerID).success ||
       (player.Team !== game.away && player.Team !== game.home) ||
-      (player.GameID != null && player.GameID !== game.id) ||
-      (player.GameKey != null && typeof score.GameKey === 'string' && player.GameKey !== score.GameKey)) {
+      (player.GlobalGameID != null && player.GlobalGameID !== game.id) ||
+      player.GameKey !== game.gameKey) {
     return { state: 'unknown', reason: 'player' };
   }
   const yards = player.ReceivingYards;
