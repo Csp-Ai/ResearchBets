@@ -6,7 +6,6 @@ import { createWorker } from 'tesseract.js';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import IngestionPage from '@/app/(product)/ingest/page';
 import { DraftSlipStore } from '@/src/core/slips/draftSlipStore';
-import { parseSlipTextToLegs } from '@/src/core/track/slipParser';
 import { renderWithProviders } from '@/src/test-utils/renderWithProviders';
 
 const push = vi.fn();
@@ -20,7 +19,7 @@ vi.mock('tesseract.js', () => ({
     recognize: vi.fn(async (image: string | File) => {
       if (image instanceof File ? image.name === 'blurred.png' : image === 'blob:blurred.png') throw new Error('unreadable image');
       options.logger?.({ status: 'recognizing text', progress: 0.42 });
-      return { data: { text: fixtureImages.shift() ?? 'Leg A over 22.5 points\nLeg B over 5.5 assists' } };
+      return { data: { text: fixtureImages.shift() ?? 'Jayson Tatum over 22.5 points -110' } };
     }),
     terminate: vi.fn(async () => undefined)
   }))
@@ -31,20 +30,7 @@ describe('screenshot-first ResearchBets ingestion', () => {
     push.mockReset();
     fixtureImages.length = 0;
     window.sessionStorage.clear();
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
-      ok: true,
-      data: {
-        ticketId: 'candidate-one',
-        sourceHint: 'screenshot',
-        rawSlipText: 'Leg A over 22.5 points',
-        createdAt: '2026-11-21T00:00:00.000Z',
-        legs: [{
-          legId: 'leg-1', league: 'Unknown', player: 'Leg A', marketType: 'points',
-          marketLabel: 'Points', threshold: 22.5, direction: 'over', source: 'screenshot',
-          parseConfidence: 'high', needsReview: true, rawText: 'Leg A over 22.5 points'
-        }]
-      }
-    }), { status: 200 })));
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('Unexpected network request in local import'); }));
   });
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -59,21 +45,11 @@ describe('screenshot-first ResearchBets ingestion', () => {
 
   it('opens Partial Research with confirmed Kalshi selections while preserving the declared count', async () => {
     const players = ['Test Team Alpha', 'Test Team Bravo', 'Test Team Charlie', 'Test Team Delta'];
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
-      ok: true,
-      data: { ticketId: 'candidate-kalshi', legs: players.map((player, index) => ({
-        legId: 'leg-' + index, league: 'NCAAF', player,
-        marketType: 'moneyline', marketLabel: 'Moneyline (contract: YES)',
-        threshold: 0, direction: 'over', directionObserved: true,
-        quotedContractPercent: 60 + index * 4, contractSide: 'yes',
-        source:'screenshot',parseConfidence:'medium',needsReview:true
-      })) }
-    }), {status: 200})));
     renderWithProviders(<IngestionPage />);
     fireEvent.click(screen.getByRole('button', { name: 'Paste ticket' }));
     fireEvent.change(screen.getByPlaceholderText(/paste each leg on a new line/i), {
       target: { value: ['Kalshi','10 MARKET COMBO','COST $12.40','MAX PAYOUT $1,234.56',
-        'Test Team Alpha to win 60%','Test Team Bravo to win 64%',
+        'NFL','Ticket ID: PRIVATE-TEST-0719','Test Team Alpha to win 60%','Test Team Bravo to win 64%',
         'Test Team Charlie to win 68%','Test Team Delta to win 72%'].join('\n') }
     });
     fireEvent.click(screen.getByRole('button',{name:'Review extracted ticket'}));
@@ -85,8 +61,11 @@ describe('screenshot-first ResearchBets ingestion', () => {
     expect(push).toHaveBeenCalledWith(expect.stringContaining('/stress-test'));
     const draft = DraftSlipStore.getState();
     expect(draft.legs).toHaveLength(1);
+    expect(JSON.stringify(draft)).not.toContain('PRIVATE-TEST-0719');
     expect(draft.legs[0]?.odds).toBeUndefined();
+    expect(fetch).not.toHaveBeenCalled();
     expect(draft.ingestion).toMatchObject({
+      rawExtractedText: '',
       analysisMode: 'incomplete', recognizedLegCount: 4,
       ticketMetadata: { declaredLegCount: 10, cost: 12.4, statedMaxPayout: 1234.56 },
       confirmedLegs: [{ player: players[0], quotedContractPercent: 60, contractSide: 'yes' }]
@@ -94,18 +73,10 @@ describe('screenshot-first ResearchBets ingestion', () => {
   });
 
   it('opens Research-Only X-Ray for a complete prediction-contract screenshot', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
-      ok: true, data: { ticketId: 'complete-kalshi', legs: [{
-        legId:'leg-1', league:'NBA',player:'Test Team',
-        marketType:'moneyline',marketLabel:'Moneyline (contract: YES)',
-        threshold:0,direction:'over',directionObserved:true,
-        source:'screenshot', parseConfidence:'medium',needsReview:true
-      }] }
-    }),{status:200})));
     renderWithProviders(<IngestionPage />);
     fireEvent.click(screen.getByRole('button', { name: 'Paste ticket' }));
     fireEvent.change(screen.getByPlaceholderText(/paste each leg on a new line/i), {
-      target:{value:'Kalshi\n1 MARKET COMBO\nTest Team to win 75%'}
+      target:{value:'Kalshi\n1 MARKET COMBO\nNBA\nRed Team at Test Team\nTest Team to win 75%'}
     });
     fireEvent.click(screen.getByRole('button',{name:'Review extracted ticket'}));
     await waitFor(() => expect(screen.getByText(/Your Ticket · 1 legs/)).toBeTruthy());
@@ -117,16 +88,6 @@ describe('screenshot-first ResearchBets ingestion', () => {
   });
 
   it('warns about repeated OCR candidates without silently deleting either leg', async () => {
-    const leg = {
-      legId: 'leg-1', league: 'NBA', player: 'Jayson Tatum',
-      marketType: 'points', marketLabel: 'Points', threshold: 29.5,
-      direction: 'over', directionObserved: true, thresholdObserved: true,
-      odds: '-110', source: 'screenshot', parseConfidence: 'high',
-      teams: 'BOS @ NYK', rawText: 'Jayson Tatum over 29.5 points -110'
-    };
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
-      ok: true, data: { ticketId: 'dupe-screenshot', legs: [leg, {...leg, legId:'leg-2'}] }
-    }), { status: 200 })));
     renderWithProviders(<IngestionPage />);
     fireEvent.click(screen.getByRole('button', { name: 'Paste ticket' }));
     fireEvent.change(screen.getByPlaceholderText(/paste each leg on a new line/i), {
@@ -140,16 +101,9 @@ describe('screenshot-first ResearchBets ingestion', () => {
   });
 
   it('requires explicit direction and threshold corrections when OCR did not observe them', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
-      ok: true, data: { ticketId:'missing-direction', legs: [{
-        legId:'leg-1', league:'NBA', player:'Jayson Tatum', marketType:'points',
-        marketLabel:'Points', threshold:0, thresholdObserved:false,
-        direction:'over', directionObserved:false, source:'screenshot', parseConfidence:'low'
-      }] }
-    }), {status:200})));
     renderWithProviders(<IngestionPage />);
     fireEvent.click(screen.getByRole('button', { name: 'Paste ticket' }));
-    fireEvent.change(screen.getByPlaceholderText(/paste each leg on a new line/i), {target: {value:'Jayson Tatum points'}});
+    fireEvent.change(screen.getByPlaceholderText(/paste each leg on a new line/i), {target: {value:'NBA Jayson Tatum points'}});
     fireEvent.click(screen.getByRole('button',{name:'Review extracted ticket'}));
     await waitFor(() => expect(screen.getByText(/Your Ticket · 1 legs/)).toBeTruthy());
     expect(screen.getByText(/Direction was not visible/)).toBeTruthy();
@@ -174,7 +128,7 @@ describe('screenshot-first ResearchBets ingestion', () => {
     fireEvent.click(screen.getByRole('button',{name:'Analyze My Ticket'}));
     expect(screen.getByText(/Some screenshots could not be read. Compare them/)).toBeTruthy();
     const calls = vi.mocked(fetch).mock.calls.map(([input]) => String(input));
-    expect(calls.filter((path) => path.includes('/api/slips/parseText'))).toHaveLength(1);
+    expect(calls.filter((path) => path.includes('/api/slips/parseText'))).toHaveLength(0);
   });
 
   it('keeps both screenshots and tracks which one produced each leg', async () => {
@@ -189,7 +143,7 @@ describe('screenshot-first ResearchBets ingestion', () => {
     expect(screen.getByText('Source: screenshot 2')).toBeTruthy();
     expect(screen.getByText(/Possible duplicate of leg 1/)).toBeTruthy();
     const calls = vi.mocked(fetch).mock.calls.map(([input]) => String(input));
-    expect(calls.filter((path) => path.includes('/api/slips/parseText'))).toHaveLength(2);
+    expect(calls.filter((path) => path.includes('/api/slips/parseText'))).toHaveLength(0);
     expect(calls.some((path) => path.includes('/api/bettor-memory/upload'))).toBe(false);
   });
 
@@ -202,12 +156,6 @@ describe('screenshot-first ResearchBets ingestion', () => {
         'Pink Team at Gray Team', '® Gray Team to win 43%',
         'Black Team at White Team', '& White Team to win 39%'].join('\n')
     );
-    vi.stubGlobal('fetch', vi.fn(async (_path, options) => {
-      const { text } = JSON.parse(String(options?.body));
-      return new Response(JSON.stringify({ ok: true, data: {
-        legs: parseSlipTextToLegs(text, 'screenshot')
-      } }), { status: 200 });
-    }));
     renderWithProviders(<IngestionPage />);
     fireEvent.change(screen.getByLabelText('Select screenshots'), { target: { files: [
       new File(['first'], 'first.png', { type: 'image/png' }),
@@ -238,8 +186,8 @@ describe('screenshot-first ResearchBets ingestion', () => {
     await screen.findByText(/Your Ticket · 2 legs/);
     expect(screen.getByText('Source: screenshot 1')).toBeTruthy();
     expect(screen.getByText('Source: screenshot 2')).toBeTruthy();
-    const call = vi.mocked(fetch).mock.calls.at(-1);
-    expect(JSON.parse(String(call?.[1]?.body)).text).toBe('Corrected leg over 5.5 assists');
+    await screen.findByDisplayValue('Corrected leg');
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it('replaces an unreadable screenshot with its crop and preserves the other image index', async () => {
@@ -272,16 +220,18 @@ describe('screenshot-first ResearchBets ingestion', () => {
   it('extracts locally without uploading the original unless opted in', async () => {
     renderWithProviders(<IngestionPage />);
     const input = document.querySelector('input[type="file"][multiple]') as HTMLInputElement;
+    fixtureImages.push('Jayson Tatum over 22.5 points -110\nAccount ID: PRIVATE-SCREEN-227');
     const file = new File(['dummy'], 'slip.png', { type: 'image/png' });
     fireEvent.change(input, { target: { files: [file] } });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Edit extracted text' })).toBeTruthy());
     fireEvent.click(screen.getByRole('button', { name: 'Edit extracted text' }));
-    expect(screen.getByDisplayValue(/Leg A over 22.5 points/)).toBeTruthy();
+    expect(screen.getByDisplayValue(/Jayson Tatum over 22.5 points/)).toBeTruthy();
     await waitFor(() => expect(screen.getByText(/Your Ticket · 1 legs/)).toBeTruthy());
     expect(screen.getByRole('checkbox', { name: /Confirm leg 1/ })).toHaveProperty('disabled', true);
     const calls = vi.mocked(fetch).mock.calls.map(([input]) => String(input));
     expect(calls.some((path) => path.includes('/api/bettor-memory/upload'))).toBe(false);
-    expect(calls.some((path) => path.includes('/api/slips/parseText'))).toBe(true);
+    expect(calls.some((path) => path.includes('/api/slips/parseText'))).toBe(false);
+    expect(fetch).not.toHaveBeenCalled();
     expect(push).not.toHaveBeenCalled();
   });
 });
