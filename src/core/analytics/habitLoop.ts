@@ -95,7 +95,7 @@ async function emitHabitLoopEvent(input: {
   properties?: Record<string, unknown>;
   dedupeKey: string;
 }): Promise<void> {
-  if (typeof window === 'undefined' || emittedKeys.has(input.dedupeKey)) return;
+  if (process.env.NEXT_PUBLIC_BENDER_WALKTHROUGH === '1' || typeof window === 'undefined' || emittedKeys.has(input.dedupeKey)) return;
   emittedKeys.add(input.dedupeKey);
 
   const sessionId = ensureAnonSessionId();

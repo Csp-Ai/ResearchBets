@@ -222,3 +222,21 @@ The Review page can reopen them after the original draft is gone. Corrections
 to selection terms do not inherit the old marks. The local store contains no
 raw screenshot, OCR, source artifact IDs, or payouts and is separate from
 verified grades, analytics, and performance history. No cross-device sync.
+
+### v2.1 integration checkpoint
+
+This non-production integration includes the evidence, local import, NFL
+Pulse, Autopsy, ticket identity, shared shell, and privacy/memory stack
+(#352–#357 and #359). It excludes #358's offline walkthrough packaging and
+the older #347/#348 alternatives. No provider credentials, feature flags or
+security settings are changed here. Do not merge to main until the paired
+release candidate is verified, an actual iPhone passes the walkthrough,
+live receiving-yard progress is compared to the game source, and hosted
+checks run on the exact head. Local device notes and ungraded stats are not
+settlement evidence.
+
+### Protected iPhone continuity candidate (December 6, 2026)
+
+The offline walkthrough now pins the shipped surfaces under test to Bender release branch `ed1fed61b2d5bd739f84fb6cb467359eaa4337e0` and includes ResearchBets safeguard `8c0da37722973a3bb70b8690a42bfb8971b2779b` (release branch plus draft #361). This is a QA-only pairing on one origin under existing Vercel authentication. It leaves public aliases, provider settings, account features and production Git branches unchanged. Do not treat it as proof of the production multi-zone rewrite, sportsbook settlement, or live feed accuracy.
+
+Physical iPhone Safari check, with a synthetic slip: open Home → BTC → SPY → Sports and check the same four tabs stay visible; import and review the exact selection; open Pulse without X-Ray; return Home; then open Review, record a local Autopsy mark and reopen it. Confirm no account prompt or upload is required. Automated device QA also checks that client lifecycle telemetry is not attempted, and that on-demand sports API calls return the preview-only disabled response. Verify Safari separately from simulated viewports. The feed remains intentionally off; an unavailable schedule or Unknown live stat in this walkthrough is expected.

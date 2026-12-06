@@ -27,6 +27,8 @@ const reasons = {
   player: 'The feed did not find one exact player match for this game.',
   stale: 'The provider timestamp is missing or stale.',
   provider: 'Live progress is unavailable on this deployment or from the provider.',
+  feed_game_state: 'The provider has not confirmed a live or final game state.',
+  feed_yards: 'The provider did not supply usable receiving yards.',
 };
 
 export function NflPilotProgress({ leg }: { leg: TrackedTicketLeg }) {
@@ -110,7 +112,7 @@ export function NflPilotProgress({ leg }: { leg: TrackedTicketLeg }) {
     <details className="w-full rounded-lg bg-white/5 px-3 py-2">
       <summary className="min-h-11 cursor-pointer pt-3 font-medium text-cyan-100">NFL receiving-yards progress</summary>
       <div className="space-y-2">
-        <p>Check the date and both teams against your slip. This shows player stats, not sportsbook grading.</p>
+        <p>Check the date and both teams against your slip. Provider stats are not independently verified and are not sportsbook grades.</p>
         <label className="block">Game date (Eastern)
           <input type="date" className="ml-2 min-h-11 rounded bg-slate-950 p-1.5" value={date} disabled={busy}
             onChange={e => { setDate(e.target.value); setGames([]); setChosen(undefined); setResult(undefined); setNotice('');
@@ -131,12 +133,11 @@ export function NflPilotProgress({ leg }: { leg: TrackedTicketLeg }) {
           {result?.state === 'not_started' ? <p>The provider lists the selected game as scheduled.</p> : null}
           {result?.state === 'active' || result?.state === 'final_awaiting_grade' ? (
             <>
-              <p className="font-semibold">{result.yards} receiving yards · {result.needed > 0
-                ? (result.state === 'active' ? `needs ${result.needed} more to reach the line` : `${result.needed} short of the line`)
-                : 'line reached in the reported stats'}</p>
-              <p>{result.state === 'active' ? 'In progress' : 'Final · Awaiting grade'}
+              <p className="font-semibold">Unknown · {result.state === 'active' ? 'Live progress' : 'Final yardage'} is not verified</p>
+              <p>SportsDataIO reports {result.yards} receiving yards. This total has not been independently checked.</p>
+              <p>{result.state === 'active' ? 'Provider game status: In progress' : 'Provider game status: Final · Awaiting grade'}
                 {result.clock ? ` · Q${result.clock.quarter} ${Math.floor(result.clock.timeRemainingSec / 60)}:${String(result.clock.timeRemainingSec % 60).padStart(2, '0')}` : ''}</p>
-              <p>SportsDataIO · Updated {new Date(result.observedAt).toLocaleString()}</p>
+              <p>Provider stat updated {new Date(result.observedAt).toLocaleString()}</p>
             </>
           ) : null}
         </div>

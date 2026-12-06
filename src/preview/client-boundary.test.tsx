@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import LoginPage from '@/app/(product)/login/page';
 import { getSupabaseBrowserClient } from '@/src/core/supabase/browser';
 import { createBrowserClient } from '@supabase/ssr';
+import { emitHabitStageView } from '@/src/core/analytics/habitLoop';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@supabase/ssr', () => ({ createBrowserClient: vi.fn() }));
@@ -12,6 +13,7 @@ vi.mock('@supabase/ssr', () => ({ createBrowserClient: vi.fn() }));
 afterEach(() => {
   cleanup();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 
@@ -30,4 +32,12 @@ it('keeps the usual app sign-in UI outside the walkthrough', () => {
   vi.stubEnv('NEXT_PUBLIC_BENDER_WALKTHROUGH', '');
   render(<LoginPage />);
   expect(screen.getByRole('button', { name: 'Send magic link' })).toBeTruthy();
+});
+
+it('does not attempt client lifecycle telemetry in the private walkthrough', async () => {
+  vi.stubEnv('NEXT_PUBLIC_BENDER_WALKTHROUGH', '1');
+  const send = vi.fn();
+  vi.stubGlobal('fetch', send);
+  await emitHabitStageView({ pathname: '/pulse', stage: 'pulse', spine: {} });
+  expect(send).not.toHaveBeenCalled();
 });
