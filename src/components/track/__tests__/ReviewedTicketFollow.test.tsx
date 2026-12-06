@@ -2,10 +2,16 @@
 import React from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { TicketPulsePage } from '@/src/components/track/TicketPulsePage';
 import { OpenTicketsPanel } from '@/src/components/track/OpenTicketsPanel';
 import { listTrackedTickets, saveTrackedTicket } from '@/src/core/track/store';
 
+let ticketQuery = new URLSearchParams();
+vi.mock('next/navigation', () => ({
+  useSearchParams: () => ticketQuery,
+}));
 afterEach(() => {
+  ticketQuery = new URLSearchParams();
   cleanup();
   window.localStorage.clear();
   vi.unstubAllGlobals();
@@ -47,7 +53,8 @@ it('opens an exact older reviewed ticket first and can reveal the full saved lis
         source: 'screenshot_reviewed', parseConfidence: 'high' }],
     });
   }
-  render(<OpenTicketsPanel mode="live" requestedTicketId="ticket_fixture-1" />);
+  ticketQuery = new URLSearchParams('ticketId=ticket_fixture-1');
+  const pulse = render(<TicketPulsePage />);
   await screen.findByRole('heading', { name: 'Selected reviewed ticket' });
   const list = within(screen.getByRole('region', { name: 'Reviewed ticket tracking' }));
   expect(list.getAllByRole('article')).toHaveLength(5);
@@ -57,6 +64,9 @@ it('opens an exact older reviewed ticket first and can reveal the full saved lis
   expect(list.getAllByRole('article')).toHaveLength(8);
   expect(list.getByText(/Example 2 ·/)).toBeTruthy();
   expect(list.queryByRole('button', { name: 'Show more saved tickets' })).toBeNull();
+  ticketQuery = new URLSearchParams('ticketId=ticket_fixture-2');
+  pulse.rerender(<TicketPulsePage />);
+  expect(within(list.getAllByRole('article')[0]!).getByText(/Example 2 ·/)).toBeTruthy();
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
