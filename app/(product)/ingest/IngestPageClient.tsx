@@ -9,6 +9,8 @@ import { appendQuery } from '@/src/components/landing/navigation';
 import { Button } from '@/src/components/ui/button';
 import { Surface } from '@/src/components/ui/surface';
 import { SUPPORTED_MARKET_TYPES, type MarketType } from '@/src/core/markets/marketType';
+import { draftSlipToTrackedTicket, reviewedTrackingBlocker } from '@/src/core/track/fromDraftSlip';
+import { saveTrackedTicket } from '@/src/core/track/store';
 import type { TrackedTicketLeg } from '@/src/core/track/types';
 import { inspectScreenshotTicket, screenshotCoverage, type ScreenshotTicketMetadata } from '@/src/core/track/screenshotTicketMetadata';
 import { DraftSlipStore, type TicketAnalysisMode } from '@/src/core/slips/draftSlipStore';
@@ -79,7 +81,7 @@ export default function IngestionPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const nervous = useNervousSystem();
-  const { replaceState } = useDraftSlip();
+  const { replaceState, getState } = useDraftSlip();
   const fromBender = searchParams.get('entry') === 'bender';
   const prefill = useMemo(() => searchParams.get('prefill') ?? '', [searchParams]);
   const [slipText, setSlipText] = useState(prefill);
@@ -392,7 +394,11 @@ export default function IngestionPage() {
     return (leg.ladder ? leg.threshold + '+' : (leg.direction === 'under' ? 'Under ' : 'Over ') + leg.threshold) + ' ' + market.toLowerCase();
   };
 
-  const onAnalyze = () => {
+  const onAnalyze = (destination: 'pulse' | 'xray') => {
+    if (destination === 'pulse' && (!ticketConfirmed || isPartial)) {
+      setError('Confirm every selection on the complete ticket before saving it to Pulse.');
+      return;
+    }
     setError(null);
     if (!reviewedLegs.length) {
       setError('No ticket legs to analyze. Add or review a selection.'); return;
@@ -457,6 +463,19 @@ export default function IngestionPage() {
     // Only a reviewed draft is created. No bet placement, settlement or historical performance record.
     const leagues = new Set(confirmed.map((leg) => leg.league));
     const sport = leagues.size === 1 ? confirmed[0]?.league : nervous.sport;
+    if (destination === 'pulse') {
+      const draft = getState();
+      const blocked = reviewedTrackingBlocker(draft, { slip_id: slipId, trace_id: traceId });
+      if (blocked) { setError(blocked); return; }
+      try {
+        const ticket = draftSlipToTrackedTicket({ draft, spine: { ...nervous, mode: 'live' } });
+        saveTrackedTicket(ticket);
+        router.push(nervous.toHref('/pulse', { sport, mode: 'live', ticketId: ticket.ticketId, slip_id: slipId, trace_id: traceId }));
+      } catch {
+        setError('Pulse could not save the ticket on this device. Your review is still available.');
+      }
+      return;
+    }
     router.push(nervous.toHref('/stress-test', { sport, slip_id: slipId, trace_id: traceId }));
   };
 
@@ -738,8 +757,11 @@ export default function IngestionPage() {
             : 'Resolve flagged selections first, or confirm individual readable selections under Edit for partial research.'}</p> : null}
           <p className="text-xs text-slate-400">{confirmedIds.length} of {reviewedLegs.length} legs confirmed. Missing prices remain unknown; no payout is inferred.</p>
           {error ? <p className="rounded-lg border border-rose-400/40 bg-rose-950/20 p-3 text-sm text-rose-200" role="alert">{error}</p> : null}
-          <Button intent="primary" onClick={onAnalyze} disabled={isReading || isOcrRunning}>{confirmedIds.length > 0 && isPartial ? 'Open Partial Research' : 'Analyze My Ticket'}</Button>
-          <p className="text-xs text-slate-400">Creates a reviewed research draft, not a wager or verified betting-history record. Ticket X-Ray remains the canonical engine.</p>
+          <div className="flex flex-wrap gap-2">
+            <Button intent="primary" onClick={() => onAnalyze('pulse')} disabled={!ticketConfirmed || isPartial || isReading || isOcrRunning}>Open Pulse</Button>
+            <Button intent="secondary" onClick={() => onAnalyze('xray')} disabled={isReading || isOcrRunning}>{confirmedIds.length > 0 && isPartial ? 'Open Partial Research' : 'Analyze My Ticket'}</Button>
+          </div>
+          <p className="text-xs text-slate-400">Pulse saves reviewed selections on this device. It does not place or verify a wager. Open X-Ray for deeper research.</p>
         </Surface>
         </div>
       ) : null}

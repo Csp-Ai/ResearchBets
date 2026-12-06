@@ -24,7 +24,7 @@ it('keeps an unsupported reviewed ticket visible and never auto-polls it for gue
   const fetchMock = vi.fn();
   vi.stubGlobal('fetch', fetchMock);
   render(<OpenTicketsPanel mode="live" />);
-  expect(await screen.findByText('Ticket status unknown')).toBeTruthy();
+  expect(await screen.findByText('Ticket settlement unknown')).toBeTruthy();
   expect(screen.getAllByText('Unknown', { exact: true })).toHaveLength(2);
   expect(screen.getByText('Example State · moneyline')).toBeTruthy();
   expect(screen.queryByText('No open tickets')).toBeNull();

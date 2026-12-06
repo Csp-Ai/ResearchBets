@@ -87,4 +87,26 @@ describe('smoke: screenshot/paste review to X-Ray', () => {
     expect(tracked.legs[0]?.league).toBe('NBA');
     expect(fetch).not.toHaveBeenCalled();
   });
+  it('saves a complete reviewed ticket directly to Pulse with no X-Ray detour or upload', async () => {
+    renderWithProviders(<IngestionPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'Paste ticket' }));
+    fireEvent.change(screen.getByPlaceholderText(/paste each leg on a new line/i), {
+      target: { value: 'NFL John Example over 49.5 receiving yards -110\nAccount ID: DO-NOT-SAVE' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Review extracted ticket' }));
+    const openPulse = await screen.findByRole('button', { name: 'Open Pulse' });
+    expect(openPulse).toHaveProperty('disabled', true);
+    const league = screen.getByRole('region', { name: 'Leg 1' }).querySelector('select')!;
+    fireEvent.change(league, { target: { value: 'NFL' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: /I checked all 1 selections/ }));
+    fireEvent.click(openPulse);
+    expect(push).toHaveBeenCalledWith(expect.stringContaining('/pulse'));
+    expect(push).not.toHaveBeenCalledWith(expect.stringContaining('/stress-test'));
+    const payload = localStorage.getItem('rb:tracked-tickets:v1')!;
+    expect(payload).not.toContain('DO-NOT-SAVE');
+    expect(JSON.parse(payload).tickets[0].legs[0]).toMatchObject({
+      league: 'NFL', marketType: 'receiving_yards', threshold: 49.5, direction: 'over',
+    });
+    expect(fetch).not.toHaveBeenCalled();
+  });
 });

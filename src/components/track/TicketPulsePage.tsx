@@ -49,7 +49,7 @@ export function TicketPulsePage() {
                 ResearchBets follow-along
               </div>
               <h1 className="mt-3 text-[32px] font-semibold leading-[1.02] tracking-[-0.045em] sm:text-[48px]">
-                What changed since X-Ray?
+                What’s still live?
               </h1>
               <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-400">
                 Follow saved selections as source coverage becomes available. Saved reviews and in-game progress do not verify sportsbook grades.
@@ -76,7 +76,7 @@ export function TicketPulsePage() {
             <p className="mt-1 text-sm leading-6 text-slate-300">
               {hasTrackedTicket
                 ? 'When the ticket settles, compare the original X-Ray pressure with what actually broke or held.'
-                : 'Pulse starts after you build or import a ticket and choose to track it live.'}
+                : 'Upload a screenshot and confirm the exact selections to start.'}
             </p>
           </div>
           {hasTrackedTicket ? (
@@ -85,7 +85,7 @@ export function TicketPulsePage() {
                 href={nervous.toHref('/stress-test')}
                 className="flex min-h-11 items-center justify-center rounded-xl border border-white/10 px-4 py-2.5 text-xs font-medium text-slate-300 hover:border-white/20"
               >
-                Back to X-Ray
+                Open X-Ray
               </Link>
               <Link
                 href={nervous.toHref('/review')}
@@ -96,10 +96,10 @@ export function TicketPulsePage() {
             </div>
           ) : (
             <Link
-              href={nervous.toHref('/slip')}
+              href={nervous.toHref('/ingest')}
               className="flex min-h-11 w-full items-center justify-center rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-[#071015] sm:w-auto"
             >
-              Build or import a ticket →
+              Import a ticket
             </Link>
           )}
         </section>
