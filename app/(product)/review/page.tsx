@@ -1,9 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 
+import { listLocalAutopsies, reopenLocalAutopsy, type LocalAutopsy } from '@/src/core/review/localAutopsyStore';
 import { ImportedTicketAutopsy } from '@/src/components/review/ImportedTicketAutopsy';
 import { useDraftSlip } from '@/src/hooks/useDraftSlip';
 import { EdgeProfileCard } from '@/src/components/review/EdgeProfileCard';
@@ -26,10 +27,17 @@ export default function ReviewPage() {
 
   const { draft, isHydrated } = useDraftSlip();
   const reviewingImport = searchParams?.get('autopsy') === '1';
-  const imported = reviewingImport && isHydrated && activeSlipId && activeTraceId &&
+  const [savedAutopsies, setSavedAutopsies] = useState<LocalAutopsy[]>([]);
+  useEffect(() => { setSavedAutopsies(listLocalAutopsies()); }, []);
+  const currentIngestion = reviewingImport && isHydrated && activeSlipId && activeTraceId &&
     draft.slip_id === activeSlipId && draft.trace_id === activeTraceId
     ? draft.ingestion : undefined;
+  const savedImport = savedAutopsies.find(item => item.identity.slip_id === activeSlipId && item.identity.trace_id === activeTraceId);
+  const imported = useMemo(() => currentIngestion ?? (savedImport ? reopenLocalAutopsy(savedImport) : undefined), [currentIngestion, savedImport]);
+  const importIdentity = activeSlipId && activeTraceId ? { slip_id: activeSlipId, trace_id: activeTraceId } : undefined;
+
   const records = useMemo(() => {
+    if (reviewingImport) return [];
     const all = nervous.mode === 'demo' ? listPostmortems() : listPersistedPostmortems();
     return all
       .filter((record) =>
@@ -40,7 +48,7 @@ export default function ReviewPage() {
         })
       )
       .sort((a, b) => Date.parse(b.settledAt) - Date.parse(a.settledAt));
-  }, [activeTicketId, activeSlipId, activeTraceId, nervous.mode]);
+  }, [activeTicketId, activeSlipId, activeTraceId, nervous.mode, reviewingImport]);
 
   const profile = useMemo(() => getEdgeProfile(), []);
   const latest = records[0];
@@ -141,12 +149,26 @@ export default function ReviewPage() {
         </section>
 
         {reviewingImport ? (
-          imported ? <ImportedTicketAutopsy key={activeSlipId + ':' + activeTraceId + ':' + imported.confirmedAt} ingestion={imported} />
-            : <p className="mt-6 text-sm text-slate-300">{isHydrated ? 'No matching reviewed slip in this tab. Import or review the screenshot first.' : 'Opening reviewed slip…'}</p>
+          imported ? <ImportedTicketAutopsy key={activeSlipId + ':' + activeTraceId + ':' + (currentIngestion?.confirmedAt ?? 'local')} ingestion={imported} identity={importIdentity} onSaved={() => setSavedAutopsies(listLocalAutopsies())} />
+            : <p className="mt-6 text-sm text-slate-300">{isHydrated ? 'No matching review on this device. Import the original screenshot to start.' : 'Opening reviewed slip…'}</p>
         ) : null}
         <Link className="mt-4 inline-flex min-h-11 items-center rounded-lg border border-white/20 px-3 text-sm" href={nervous.toHref('/ingest', { entry: 'autopsy' })}>
           Import an old slip
         </Link>
+        {!reviewingImport && savedAutopsies.length ? (
+          <section aria-label="Saved slip reviews" className="mt-6 space-y-3 rounded-xl border border-white/15 p-4">
+            <h2 className="font-semibold">Saved slip reviews</h2>
+            <p className="text-sm text-slate-300">On this device only. Marks you entered, not verified sportsbook grades.</p>
+            <ul className="space-y-2">
+              {savedAutopsies.map(item => <li key={item.identity.slip_id + ':' + item.identity.trace_id}>
+                <Link className="inline-flex min-h-11 items-center rounded-lg border border-white/20 px-3 text-sm"
+                  href={nervous.toHref('/review', { ...item.identity, autopsy: '1' })}>
+                  {new Date(item.savedAt).toLocaleString()} · {item.rows.length} selections{item.incomplete ? ' · Partial' : ''}
+                </Link>
+              </li>)}
+            </ul>
+          </section>
+        ) : null}
         {latest ? (
           <>
             <section className="mt-7 grid gap-px overflow-hidden rounded-2xl border border-white/10 bg-white/10 lg:grid-cols-3">

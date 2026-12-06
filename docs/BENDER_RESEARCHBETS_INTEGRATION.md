@@ -180,3 +180,21 @@ Mounted Sports leads with screenshot import, saved Pulse and old-slip review;
 game and ticket research open on demand. Standalone ResearchBets retains its
 previous entry. This change does not alter providers, screenshot handling,
 settlement, preview protection or production routing.
+
+### Ticket privacy and local Autopsy memory
+
+The legacy Track form now parses pasted text and screenshot OCR with the same
+on-device parser as Intake. Raw text stays in the edit view, is not sent to
+the legacy parser, and is not included in saved tracking records. Live polling
+now transmits only the ticket and selection fields needed for provider matching;
+old complete ticket shapes are accepted but their extra fields are discarded.
+Control sends only the labelled demo sample. For real old slips it links to
+canonical Intake and Autopsy. The compatibility text-parsing API still exists
+for explicit callers; it is not used by those real-slip browser flows.
+
+Autopsy reviews are not saved automatically. The user can opt in to save the
+reviewed selection terms and self-reported marks on that browser, capped at 20.
+The Review page can reopen them after the original draft is gone. Corrections
+to selection terms do not inherit the old marks. The local store contains no
+raw screenshot, OCR, source artifact IDs, or payouts and is separate from
+verified grades, analytics, and performance history. No cross-device sync.

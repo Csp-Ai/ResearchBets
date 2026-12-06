@@ -6,6 +6,7 @@ import { useRef, useState, type ChangeEvent } from 'react';
 import { appendQuery } from '@/src/components/landing/navigation';
 import { useNervousSystem } from '@/src/components/nervous/NervousSystemContext';
 import { buildLoopProvenance, getLoopTrustBadges } from '@/src/core/bettor-loop/provenance';
+import { SUPPORTED_MARKET_TYPES } from '@/src/core/markets/marketType';
 import { saveTrackedTicket } from '@/src/core/track/store';
 import type { TrackedTicket, TrackedTicketLeg } from '@/src/core/track/types';
 import { withTraceId } from '@/src/core/trace/queryTrace';
@@ -19,7 +20,9 @@ type Props = {
 
 function needsReview(leg: TrackedTicketLeg) {
   return (
-    leg.parseConfidence === 'low' || !leg.player.trim() || !leg.marketType || !(leg.threshold > 0)
+    !leg.player.trim() || leg.player === 'Needs review' || leg.league === 'Unknown' ||
+    !SUPPORTED_MARKET_TYPES.includes(leg.marketType) || leg.unsupportedMarket || leg.marketLabel === 'Needs review' ||
+    (leg.marketType !== 'moneyline' && (leg.thresholdObserved === false || leg.directionObserved === false || !Number.isFinite(leg.threshold) || leg.threshold < 0))
   );
 }
 
@@ -28,15 +31,15 @@ function createLeg(index: number, source: string): TrackedTicketLeg {
     legId: `leg-${index}`,
     league: 'NBA',
     player: '',
-    rawPlayer: '',
     marketType: 'points',
     marketLabel: 'Points',
     threshold: 0,
     direction: 'over',
     source,
     parseConfidence: 'low',
-    needsReview: true,
-    rawText: 'Unparsed leg'
+    thresholdObserved: false,
+    directionObserved: false,
+    needsReview: true
   };
 }
 
@@ -56,25 +59,23 @@ export function TrackSlipInput({ onTracked, onOpenDraft, onTrySample, sampleLoad
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch('/api/slips/parseText', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          text,
-          sourceHint,
-          trace_id: nervous.trace_id,
-          slip_id: nervous.slip_id
-        })
+      const input = text.trim();
+      if (!input || input.length > 20_000) throw new Error('Paste 1 to 20,000 characters to review a ticket.');
+      const { parseSlipTextToLegs } = await import('@/src/core/track/slipParser');
+      const slipId = crypto.randomUUID();
+      const ticketId = 'ticket_' + slipId;
+      const legs = parseSlipTextToLegs(input, sourceHint).map(({ rawText: _raw, rawPlayer: _player, ...leg }, index) => ({
+        ...leg,
+        // Live coverage updates share a keyed map across tickets.
+        legId: ticketId + ':leg-' + (index + 1),
+      }));
+      setParsedTicket({
+        ticketId, slip_id: slipId, trace_id: crypto.randomUUID(),
+        sourceHint, rawSlipText: '', createdAt: new Date().toISOString(),
+        sport: nervous.sport, tz: nervous.tz, date: nervous.date, mode: asTrackedMode(nervous.mode),
+        provenance: buildLoopProvenance({ mode: asTrackedMode(nervous.mode), sourceType: 'parser_derived', reviewState: 'unreviewed' }),
+        legs,
       });
-      const payload = (await response.json()) as {
-        ok?: boolean;
-        data?: TrackedTicket;
-        error?: { message?: string };
-      };
-      if (!response.ok || !payload.ok || !payload.data) {
-        throw new Error(payload.error?.message ?? 'Could not parse this slip yet.');
-      }
-      setParsedTicket(payload.data);
     } catch (trackError) {
       setError(trackError instanceof Error ? trackError.message : 'Could not parse this slip yet.');
     } finally {
@@ -86,7 +87,11 @@ export function TrackSlipInput({ onTracked, onOpenDraft, onTrySample, sampleLoad
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
-
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size === 0 || file.size > 8 * 1024 * 1024) {
+      setError('Choose PNG, JPEG, or WebP up to 8 MB.');
+      return;
+    }
+    setLoading(true);
     try {
       const { runOcr } = await import('@/src/features/ingest/ocr/ocrClient');
       const text = await runOcr(file);
@@ -94,7 +99,7 @@ export function TrackSlipInput({ onTracked, onOpenDraft, onTrySample, sampleLoad
       await trackText(text, 'screenshot');
     } catch (uploadError) {
       setError(uploadError instanceof Error ? uploadError.message : 'Could not read screenshot.');
-    }
+    } finally { setLoading(false); }
   };
 
   const updateLeg = (legId: string, patch: Partial<TrackedTicketLeg>) => {
@@ -110,7 +115,7 @@ export function TrackSlipInput({ onTracked, onOpenDraft, onTrySample, sampleLoad
   };
 
   const confirmTracked = () => {
-    if (!parsedTicket) return;
+    if (!parsedTicket || !parsedTicket.legs.length || parsedTicket.legs.some(needsReview)) return;
     const ticketId =
       parsedTicket.ticketId.startsWith('ticket_') && parsedTicket.ticketId.length > 20
         ? parsedTicket.ticketId
@@ -140,6 +145,7 @@ export function TrackSlipInput({ onTracked, onOpenDraft, onTrySample, sampleLoad
       }))
     };
     saveTrackedTicket(normalizedTicket, { replaceTicketId: parsedTicket.ticketId });
+    setRawText('');
     setParsedTicket(null);
     onTracked();
   };
@@ -183,24 +189,31 @@ export function TrackSlipInput({ onTracked, onOpenDraft, onTrySample, sampleLoad
                       value={leg.player}
                       onChange={(event) =>
                         updateLeg(leg.legId, {
-                          player: event.target.value,
-                          rawPlayer: event.target.value
+                          player: event.target.value
                         })
                       }
                     />
                   </td>
                   <td className="py-2 pr-2">
-                    <input
+                    <select
+                      aria-label={`league-${index + 1}`}
+                      className="w-full rounded border border-slate-700 bg-slate-950 p-1"
+                      value={leg.league}
+                      onChange={event => updateLeg(leg.legId, { league: event.target.value })}>
+                      {['Unknown', 'NFL', 'NBA', 'NHL', 'MLB', 'NCAAF', 'NCAAB', 'Soccer', 'Other'].map(league =>
+                        <option key={league} value={league}>{league}</option>)}
+                    </select>
+                    <select
                       aria-label={`market-${index + 1}`}
                       className="w-full rounded border border-slate-700 bg-slate-950 p-1"
-                      value={leg.marketType}
-                      onChange={(event) =>
-                        updateLeg(leg.legId, {
-                          marketType: (event.target.value ||
-                            'points') as TrackedTicketLeg['marketType']
-                        })
-                      }
-                    />
+                      value={leg.unsupportedMarket || leg.marketLabel === 'Needs review' ? '' : leg.marketType}
+                      onChange={(event) => {
+                        const market = event.target.value as TrackedTicketLeg['marketType'];
+                        updateLeg(leg.legId, { marketType: market, marketLabel: market.replace(/_/g, ' '), unsupportedMarket: false });
+                      }}>
+                      <option value="" disabled>Choose market</option>
+                      {SUPPORTED_MARKET_TYPES.map(market => <option key={market} value={market}>{market.replace(/_/g, ' ')}</option>)}
+                    </select>
                   </td>
                   <td className="py-2 pr-2">
                     <input
@@ -208,9 +221,9 @@ export function TrackSlipInput({ onTracked, onOpenDraft, onTrySample, sampleLoad
                       type="number"
                       step="0.1"
                       className="w-20 rounded border border-slate-700 bg-slate-950 p-1"
-                      value={Number.isFinite(leg.threshold) ? leg.threshold : 0}
+                      value={leg.thresholdObserved === false ? '' : leg.threshold}
                       onChange={(event) =>
-                        updateLeg(leg.legId, { threshold: Number(event.target.value) })
+                        updateLeg(leg.legId, { threshold: event.target.value === '' ? -1 : Number(event.target.value), thresholdObserved: event.target.value !== '' })
                       }
                     />
                   </td>
@@ -218,12 +231,12 @@ export function TrackSlipInput({ onTracked, onOpenDraft, onTrySample, sampleLoad
                     <select
                       aria-label={`direction-${index + 1}`}
                       className="rounded border border-slate-700 bg-slate-950 p-1"
-                      value={leg.direction}
+                      value={leg.directionObserved === false ? '' : leg.direction}
                       onChange={(event) =>
-                        updateLeg(leg.legId, { direction: event.target.value as 'over' | 'under' })
+                        updateLeg(leg.legId, { direction: event.target.value as 'over' | 'under', directionObserved: true })
                       }
                     >
-                      <option value="over">Over</option>
+                      <option value="" disabled>Choose direction</option><option value="over">Over</option>
                       <option value="under">Under</option>
                     </select>
                   </td>
@@ -280,7 +293,7 @@ export function TrackSlipInput({ onTracked, onOpenDraft, onTrySample, sampleLoad
                       ...current,
                       legs: [
                         ...current.legs,
-                        createLeg(current.legs.length + 1, current.sourceHint)
+                        { ...createLeg(current.legs.length + 1, current.sourceHint), legId: current.ticketId + ':manual-' + crypto.randomUUID() }
                       ]
                     }
                   : current
@@ -323,6 +336,7 @@ export function TrackSlipInput({ onTracked, onOpenDraft, onTrySample, sampleLoad
             type="button"
             className="rounded-lg border border-cyan-400/60 bg-cyan-500/10 px-3 py-2 text-cyan-100"
             onClick={confirmTracked}
+            disabled={!parsedTicket.legs.length || parsedTicket.legs.some(needsReview)}
           >
             Confirm &amp; track
           </button>
@@ -337,7 +351,7 @@ export function TrackSlipInput({ onTracked, onOpenDraft, onTrySample, sampleLoad
 
         <details className="mt-3 text-xs text-slate-300">
           <summary className="cursor-pointer">Raw slip text</summary>
-          <p className="mt-1 whitespace-pre-wrap">{parsedTicket.rawSlipText}</p>
+          <p className="mt-1 whitespace-pre-wrap">{rawText}</p>
         </details>
       </section>
     );
@@ -358,7 +372,7 @@ export function TrackSlipInput({ onTracked, onOpenDraft, onTrySample, sampleLoad
       <input
         ref={fileRef}
         type="file"
-        accept="image/png,image/jpeg"
+        accept="image/png,image/jpeg,image/webp"
         hidden
         onChange={(event) => {
           void onUpload(event);
