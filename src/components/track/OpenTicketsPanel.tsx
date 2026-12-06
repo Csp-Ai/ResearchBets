@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { DuringCoach } from '@/src/components/track/DuringCoach';
+import { ReviewedTicketFollow } from '@/src/components/track/ReviewedTicketFollow';
+import { isReviewedImport } from '@/src/core/live/reviewedTicketFollow';
 import { CardSurface } from '@/src/components/ui/CardSurface';
 import { appendQuery } from '@/src/components/landing/navigation';
 import { useNervousSystem } from '@/src/components/nervous/NervousSystemContext';
@@ -100,7 +102,7 @@ export function OpenTicketsPanel({ mode }: { mode: 'demo' | 'cache' | 'live' }) 
 
     const refresh = async () => {
       if (document.visibilityState === 'hidden' || inFlightRef.current) return;
-      const payloadTickets = listTrackedTickets();
+      const payloadTickets = listTrackedTickets().filter(ticket => !isReviewedImport(ticket));
       if (payloadTickets.length === 0) return;
 
       inFlightRef.current = true;
@@ -179,8 +181,10 @@ export function OpenTicketsPanel({ mode }: { mode: 'demo' | 'cache' | 'live' }) 
     };
   }, [mode, autoRefresh]);
 
+  const reviewed = useMemo(() => trackedTickets.filter(isReviewedImport), [trackedTickets]);
+  const reviewedOnly = reviewed.length > 0 && reviewed.length === trackedTickets.length;
   const tickets = useMemo(
-    () => buildOpenTickets(mode, trackedTickets, listRecentSlips(), nowIso, liveUpdates, coverage),
+    () => buildOpenTickets(mode, trackedTickets.filter(ticket => !isReviewedImport(ticket)), listRecentSlips(), nowIso, liveUpdates, coverage),
     [mode, nowIso, liveUpdates, trackedTickets, coverage]
   );
   const exposure = useMemo(() => computeExposureSummary(tickets), [tickets]);
@@ -226,12 +230,12 @@ export function OpenTicketsPanel({ mode }: { mode: 'demo' | 'cache' | 'live' }) 
 
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
         <div className="flex items-center gap-2">
-          <span>Auto-refresh: {mode === 'live' && autoRefresh ? 'On' : 'Off'}</span>
+          <span>{reviewedOnly ? 'No linked live feed' : 'Auto-refresh: ' + (mode === 'live' && autoRefresh ? 'On' : 'Off')}</span>
           <button
             type="button"
             className="rounded border border-white/20 px-2 py-0.5"
             onClick={() => setAutoRefresh((value) => !value)}
-            disabled={mode !== 'live'}
+            disabled={mode !== 'live' || reviewedOnly}
           >
             {autoRefresh ? 'Turn off' : 'Turn on'}
           </button>
@@ -244,11 +248,11 @@ export function OpenTicketsPanel({ mode }: { mode: 'demo' | 'cache' | 'live' }) 
           </button>
         </div>
         <span>
-          Last verified: {lastUpdatedAt ? new Date(lastUpdatedAt).toLocaleTimeString() : '—'}
+          Last verified: {!reviewedOnly && lastUpdatedAt ? new Date(lastUpdatedAt).toLocaleTimeString() : 'None'}
         </span>
       </div>
 
-      {mode === 'live' ? (
+      {mode === 'live' && !reviewedOnly ? (
         <p
           className={`mt-2 text-xs ${
             refreshState === 'stale' || refreshState === 'error'
@@ -265,7 +269,9 @@ export function OpenTicketsPanel({ mode }: { mode: 'demo' | 'cache' | 'live' }) 
 
       {saveToast ? <p className="mt-2 text-xs text-emerald-200">{saveToast}</p> : null}
 
-      {tickets.length === 0 ? (
+      <ReviewedTicketFollow tickets={reviewed} />
+
+      {tickets.length === 0 && reviewed.length > 0 ? null : tickets.length === 0 ? (
         <div className="mt-3 rounded-lg border border-slate-700 bg-slate-900/60 p-3 text-sm">
           <p className="font-medium">No open tickets</p>
           <p className="mt-1 text-slate-300">

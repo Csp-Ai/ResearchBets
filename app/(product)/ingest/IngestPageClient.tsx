@@ -12,6 +12,7 @@ import { SUPPORTED_MARKET_TYPES, type MarketType } from '@/src/core/markets/mark
 import type { TrackedTicket, TrackedTicketLeg } from '@/src/core/track/types';
 import { inspectScreenshotTicket, screenshotCoverage, type ScreenshotTicketMetadata } from '@/src/core/track/screenshotTicketMetadata';
 import { DraftSlipStore, type TicketAnalysisMode } from '@/src/core/slips/draftSlipStore';
+import { reconcileComboScreenshotOverlap } from '@/src/core/track/comboScreenshotOverlap';
 import { summarizeScreenshotPreflight } from '@/src/core/track/screenshotPreflight';
 
 type ParseTextResponse = {
@@ -39,7 +40,7 @@ function detectSportsbook(rawText: string): string {
 function keyForLeg(leg: TrackedTicketLeg): string {
   return [
     leg.player.trim().toLowerCase(), leg.marketType, leg.threshold,
-    leg.direction, (leg.teams ?? leg.gameId ?? '').trim().toLowerCase()
+    leg.direction, Boolean(leg.ladder), leg.contractSide ?? '', (leg.teams ?? leg.gameId ?? '').trim().toLowerCase()
   ].join('|');
 }
 
@@ -192,8 +193,16 @@ export default function IngestionPage() {
         setFailedScreenshotsReviewed(false);
         setCanRetry(true);
       }
-      const candidate = cleanParsedLegs(successful);
-      setTicketMetadata(inspectScreenshotTicket(text));
+      const metadata = inspectScreenshotTicket(text);
+      const reconciliation = source === 'screenshot' && screenshotParts
+        ? reconcileComboScreenshotOverlap(successful, screenshotParts)
+        : { legs: successful, overlapCount: 0, needsSeparation: false };
+      const candidate = cleanParsedLegs(reconciliation.legs);
+      setTicketMetadata(reconciliation.needsSeparation ? {
+        ...metadata,
+        declaredCountConflict: true,
+        warnings: [...metadata.warnings, 'Multiple combo screenshots could not be matched safely. Verify one ticket at a time.']
+      } : metadata);
       setParsedCandidate(candidate.map((leg) => ({ ...leg })));
       const observed = detectSportsbook(text);
       setObservedSportsbook(observed);
@@ -202,7 +211,11 @@ export default function IngestionPage() {
       setConfirmedIds([]);
       setHasParsed(true);
       setOrigin(source);
-      if (candidate.some((leg, i) => duplicateOf(leg, i, candidate) >= 0)) {
+      if (reconciliation.overlapCount > 0) {
+        setNotice(reconciliation.overlapCount + ' matching selections overlapped across screenshots. Conflicting quotes are unavailable. Review against the originals before confirming.');
+      } else if (reconciliation.needsSeparation) {
+        setNotice('These combo screenshots could not be matched safely. Review each capture and upload only one ticket. No selections were removed.');
+      } else if (candidate.some((leg, i) => duplicateOf(leg, i, candidate) >= 0)) {
         setNotice('Possible repeated rows detected. Compare each screenshot and remove duplicates yourself; no leg was deleted.');
       } else if (!candidate.length || candidate.every((leg) => leg.player === 'Needs review')) {
         setNotice('No reliable selections found. Compare the screenshot, correct the text, or add each missing leg below.');
@@ -370,7 +383,7 @@ export default function IngestionPage() {
   const unresolvedScreenshots = failedScreenshots.length > 0 && !failedScreenshotsReviewed;
   const isPartial = Boolean(completeness?.incomplete || unresolvedScreenshots || confirmedIds.length !== reviewedLegs.length);
   const correctionCount = reviewedLegs.filter((leg, index) => Boolean(reviewProblem(leg)) || duplicateOf(leg, index, reviewedLegs) >= 0).length;
-  const canConfirmTicket = reviewedLegs.length > 0 && correctionCount === 0;
+  const canConfirmTicket = reviewedLegs.length > 0 && correctionCount === 0 && !ticketMetadata?.declaredCountConflict;
   const ticketConfirmed = canConfirmTicket && confirmedIds.length === reviewedLegs.length;
   const describeSelection = (leg: TrackedTicketLeg) => {
     if (leg.unsupportedMarket || leg.marketLabel === 'Needs review') return leg.marketLabel ?? 'Market needs review';
@@ -721,7 +734,9 @@ export default function IngestionPage() {
             <input type="checkbox" checked={ticketConfirmed} disabled={!canConfirmTicket} onChange={(event) => setConfirmedIds(event.target.checked ? reviewedLegs.map(leg => leg.legId) : [])} />
             I checked all {reviewedLegs.length} selections against my screenshot.
           </label>
-          {!canConfirmTicket ? <p className="text-xs text-amber-200">Resolve flagged selections first, or confirm individual readable selections under Edit for partial research.</p> : null}
+          {!canConfirmTicket ? <p className="text-xs text-amber-200">{ticketMetadata?.declaredCountConflict
+            ? 'Confirm one ticket at a time. Individual readable selections can still be reviewed separately.'
+            : 'Resolve flagged selections first, or confirm individual readable selections under Edit for partial research.'}</p> : null}
           <p className="text-xs text-slate-400">{confirmedIds.length} of {reviewedLegs.length} legs confirmed. Missing prices remain unknown; no payout is inferred.</p>
           {error ? <p className="rounded-lg border border-rose-400/40 bg-rose-950/20 p-3 text-sm text-rose-200" role="alert">{error}</p> : null}
           <Button intent="primary" onClick={onAnalyze} disabled={isReading || isOcrRunning}>{confirmedIds.length > 0 && isPartial ? 'Open Partial Research' : 'Analyze My Ticket'}</Button>

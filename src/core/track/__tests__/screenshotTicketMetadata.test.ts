@@ -5,6 +5,15 @@ import { inspectScreenshotTicket, screenshotCoverage } from '../screenshotTicket
 // No phone UI, contacts, personal messages, account identifiers, links or raw
 // screenshot bytes are stored in this public repository.
 describe('screenshot contracts (sanitized transcriptions and synthetic text variants)', () => {
+  it('recognizes explicit combo headings with OCR separator substitutions or a line break', () => {
+    for (const heading of ['Combo - 13 Markets', 'Combo : 13 Markets', 'Combo\n13 Markets', '(IP Combo 13 Markets', '(IP Combo - 13 Markets']) {
+      expect(inspectScreenshotTicket(heading)).toMatchObject({ format: 'kalshi_combo', declaredLegCount: 13 });
+    }
+    expect(inspectScreenshotTicket('Explore this combo for 13 markets').declaredLegCount).toBeNull();
+    expect(inspectScreenshotTicket('(LONG Combo 13 Markets').declaredLegCount).toBeNull();
+    expect(inspectScreenshotTicket('IP Combo 13 Markets').declaredLegCount).toBeNull();
+  });
+
   it('keeps Kalshi 10-market cost, max payout and contract percentage separate from sports odds', () => {
     const meta = inspectScreenshotTicket([
       '10-market combo', 'Kalshi', 'COST $9.73', 'MAXIMUM PAYOUT $9,090.90',

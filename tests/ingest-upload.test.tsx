@@ -6,9 +6,11 @@ import { createWorker } from 'tesseract.js';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import IngestionPage from '@/app/(product)/ingest/page';
 import { DraftSlipStore } from '@/src/core/slips/draftSlipStore';
+import { parseSlipTextToLegs } from '@/src/core/track/slipParser';
 import { renderWithProviders } from '@/src/test-utils/renderWithProviders';
 
 const push = vi.fn();
+const { fixtureImages } = vi.hoisted(() => ({fixtureImages: [] as string[]}));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push }),
   useSearchParams: () => ({ get: () => null })
@@ -18,7 +20,7 @@ vi.mock('tesseract.js', () => ({
     recognize: vi.fn(async (image: string | File) => {
       if (image instanceof File ? image.name === 'blurred.png' : image === 'blob:blurred.png') throw new Error('unreadable image');
       options.logger?.({ status: 'recognizing text', progress: 0.42 });
-      return { data: { text: 'Leg A over 22.5 points\nLeg B over 5.5 assists' } };
+      return { data: { text: fixtureImages.shift() ?? 'Leg A over 22.5 points\nLeg B over 5.5 assists' } };
     }),
     terminate: vi.fn(async () => undefined)
   }))
@@ -27,6 +29,7 @@ vi.mock('tesseract.js', () => ({
 describe('screenshot-first ResearchBets ingestion', () => {
   beforeEach(() => {
     push.mockReset();
+    fixtureImages.length = 0;
     window.sessionStorage.clear();
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
       ok: true,
@@ -188,6 +191,38 @@ describe('screenshot-first ResearchBets ingestion', () => {
     const calls = vi.mocked(fetch).mock.calls.map(([input]) => String(input));
     expect(calls.filter((path) => path.includes('/api/slips/parseText'))).toHaveLength(2);
     expect(calls.some((path) => path.includes('/api/bettor-memory/upload'))).toBe(false);
+  });
+
+  it('reviews matching combo pages as one candidate and still requires confirmation', async () => {
+    fixtureImages.push(
+      ['Combo • 4 Markets', 'NBA', 'Red Team at Blue Team', 'Blue Team to win —',
+        'Green Team at Gold Team', '[] Gold Team to win 42%',
+        'Pink Team at Gray Team', '@ Gray Team to win 41%'].join('\n'),
+      ['Combo • 4 Markets', 'NBA', 'Green Team at Gold Team', '7] Gold Team to win 42%',
+        'Pink Team at Gray Team', '® Gray Team to win 43%',
+        'Black Team at White Team', '& White Team to win 39%'].join('\n')
+    );
+    vi.stubGlobal('fetch', vi.fn(async (_path, options) => {
+      const { text } = JSON.parse(String(options?.body));
+      return new Response(JSON.stringify({ ok: true, data: {
+        legs: parseSlipTextToLegs(text, 'screenshot')
+      } }), { status: 200 });
+    }));
+    renderWithProviders(<IngestionPage />);
+    fireEvent.change(screen.getByLabelText('Select screenshots'), { target: { files: [
+      new File(['first'], 'first.png', { type: 'image/png' }),
+      new File(['second'], 'second.png', { type: 'image/png' })
+    ] } });
+    await screen.findByText(/Your Ticket · 4 legs/);
+    expect(screen.getByText(/2 matching selections overlapped across screenshots/)).toBeTruthy();
+    expect(screen.queryByText(/Screenshot contract quote: 41%|Screenshot contract quote: 43%/)).toBeNull();
+    expect(push).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('checkbox', { name: /I checked all 4 selections/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Analyze My Ticket' }));
+    expect(push).toHaveBeenCalledWith(expect.stringContaining('/stress-test'));
+    expect(DraftSlipStore.getState().ingestion).toMatchObject({
+      analysisMode: 'research_only', recognizedLegCount: 4, ticketMetadata: { declaredLegCount: 4 }
+    });
   });
 
   it('keeps parsed selections linked to their images after text correction', async () => {
