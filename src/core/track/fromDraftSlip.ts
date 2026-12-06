@@ -1,7 +1,9 @@
 import type { SlipBuilderLeg } from '@/features/betslip/SlipBuilder';
 import { buildLoopProvenance } from '@/src/core/bettor-loop/provenance';
 import type { QuerySpine } from '@/src/core/nervous/spine';
-import type { DraftSlipState } from '@/src/core/slips/draftSlipStore';
+import { SUPPORTED_MARKET_TYPES } from '@/src/core/markets/marketType';
+import type { ConfirmedIngestionLeg, DraftSlipIngestion, DraftSlipState } from '@/src/core/slips/draftSlipStore';
+import { screenshotCoverage } from '@/src/core/track/screenshotTicketMetadata';
 import type { ParseConfidence, TrackedTicket, TrackedTicketLeg } from '@/src/core/track/types';
 
 const NFL_MARKETS = new Set<SlipBuilderLeg['marketType']>([
@@ -55,18 +57,91 @@ const fallbackTicketId = (legs: SlipBuilderLeg[]) =>
       .join('||'),
   )}`;
 
-const toTrackedLeg = (
-  leg: SlipBuilderLeg, index: number,
-  ingestion?: DraftSlipState['ingestion']
-): TrackedTicketLeg => {
+const trackedLegId = (ticketId: string, originalId: string) =>
+  `${encodeURIComponent(ticketId)}:${encodeURIComponent(originalId)}`;
+
+const knownMarket = (value: string) => SUPPORTED_MARKET_TYPES.find(market => market === value);
+const hasText = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '';
+
+const confirmationSignature = (ingestion: DraftSlipIngestion) => JSON.stringify([
+  ingestion.origin, ingestion.confirmedAt, ingestion.analysisMode, ingestion.recognizedLegCount,
+  ingestion.ticketMetadata, ingestion.unreadableScreenshots,
+  Array.isArray(ingestion.confirmedLegs) && ingestion.confirmedLegs.map(leg => leg && [
+    leg.legId, leg.sourceScreenshotIndex, leg.league, leg.player, leg.marketType, leg.marketLabel,
+    leg.threshold, leg.direction, leg.odds, leg.teams, leg.contractSide, leg.quotedContractPercent,
+    leg.ladder, leg.unsupportedMarket]),
+]);
+
+export function reviewedTrackingBlocker(
+  draft: DraftSlipState,
+  requested: {slip_id?: string | null; trace_id?: string | null} = {},
+  displayed?: DraftSlipIngestion,
+): string | null {
+  const ingestion = draft.ingestion;
+  if (!ingestion || !hasText(draft.slip_id) || !hasText(draft.trace_id) ||
+      (requested.slip_id != null && requested.slip_id !== draft.slip_id) ||
+      (requested.trace_id != null && requested.trace_id !== draft.trace_id) ||
+      (displayed && confirmationSignature(displayed) !== confirmationSignature(ingestion))) {
+    return 'This page does not match the reviewed ticket in this tab. Return to review before tracking.';
+  }
+  const confirmed = ingestion.confirmedLegs;
+  if (!Array.isArray(confirmed) || !confirmed.length || ingestion.analysisMode === 'incomplete' ||
+      !hasText(ingestion.confirmedAt) || !Number.isFinite(Date.parse(ingestion.confirmedAt)) ||
+      (ingestion.unreadableScreenshots?.length ?? 0) > 0 ||
+      (ingestion.recognizedLegCount != null && ingestion.recognizedLegCount !== confirmed.length) ||
+      (ingestion.reviewedLegs && ingestion.reviewedLegs.length !== confirmed.length) ||
+      (ingestion.ticketMetadata && screenshotCoverage(ingestion.ticketMetadata, confirmed.length).incomplete)) {
+    return 'Confirm every selection on the complete ticket before tracking it in Pulse.';
+  }
+  if (confirmed.some(leg => !leg || typeof leg !== 'object')) {
+    return 'Some exact terms could not be preserved. Return to review before tracking.';
+  }
+  const ids = new Set(confirmed.map(leg => leg.legId));
+  if (ids.size !== confirmed.length || draft.legs.length !== confirmed.length ||
+      new Set(draft.legs.map(leg => leg.id)).size !== confirmed.length ||
+      draft.legs.some(leg => !ids.has(leg.id))) {
+    return 'The selections in this tab no longer match the reviewed ticket. Return to review before tracking.';
+  }
+  if (confirmed.some(leg => !hasText(leg.legId) || !hasText(leg.player) ||
+      !hasText(leg.league) || !knownMarket(leg.marketType) || !Number.isFinite(leg.threshold) ||
+      (leg.direction !== 'over' && leg.direction !== 'under') ||
+      (leg.contractSide != null && leg.contractSide !== 'yes' && leg.contractSide !== 'no') ||
+      (leg.unsupportedMarket === true && !hasText(leg.marketLabel)))) {
+    return 'Some exact terms could not be preserved. Return to review before tracking.';
+  }
+  return null;
+}
+
+const toReviewedTrackedLeg = (
+  confirmed: ConfirmedIngestionLeg, ticketId: string, origin: DraftSlipIngestion['origin'],
+): TrackedTicketLeg => ({
+  legId: trackedLegId(ticketId, confirmed.legId),
+  league: confirmed.league,
+  teams: confirmed.teams,
+  player: confirmed.player,
+  marketType: knownMarket(confirmed.marketType)!,
+  marketLabel: confirmed.marketLabel,
+  threshold: confirmed.threshold,
+  direction: confirmed.direction,
+  directionObserved: confirmed.contractSide || confirmed.unsupportedMarket || confirmed.marketType === 'moneyline' ? false : undefined,
+  odds: confirmed.odds,
+  quotedContractPercent: confirmed.quotedContractPercent,
+  contractSide: confirmed.contractSide,
+  unsupportedMarket: confirmed.unsupportedMarket,
+  source: origin === 'screenshot' ? 'screenshot_reviewed' : 'paste_reviewed',
+  sourceScreenshotIndex: confirmed.sourceScreenshotIndex,
+  parseConfidence: 'medium',
+  ladder: confirmed.ladder,
+});
+
+const toTrackedLeg = (leg: SlipBuilderLeg, index: number, ticketId: string): TrackedTicketLeg => {
   const confidence = confidenceFor(leg);
   const nfl = NFL_MARKETS.has(leg.marketType);
-  const confirmed = ingestion?.confirmedLegs?.find((item) => item.legId === leg.id);
   return {
-    legId: leg.id || `draft-leg-${index + 1}`,
-    league: confirmed?.league ?? (nfl ? 'NFL' : 'NBA'),
+    legId: trackedLegId(ticketId, leg.id || `draft-leg-${index + 1}`),
+    league: nfl ? 'NFL' : 'NBA',
     gameId: leg.game,
-    teams: confirmed?.teams ?? leg.game,
+    teams: leg.game,
     player: leg.player,
     rawPlayer: leg.player,
     marketType: leg.marketType,
@@ -74,11 +149,10 @@ const toTrackedLeg = (
     threshold: leg.marketType === 'anytime_td' ? 1 : parseThreshold(leg.line),
     direction: parseDirection(leg.line),
     odds: leg.odds,
-    source: ingestion ? (ingestion.origin === 'screenshot' ? 'screenshot_reviewed' : 'paste_reviewed') : sourceLooksParserDerived([leg]) ? 'xray_parser' : 'xray_draft',
+    source: sourceLooksParserDerived([leg]) ? 'xray_parser' : 'xray_draft',
     parseConfidence: confidence,
     needsReview: confidence === 'low',
     rawText: `${leg.player} ${leg.line}${leg.odds ? ` ${leg.odds}` : ''}`,
-    sourceScreenshotIndex: ingestion?.parsedCandidate?.find((item) => item.legId === leg.id)?.sourceScreenshotIndex,
     ladder: /\+/.test(leg.line),
   };
 };
@@ -89,6 +163,7 @@ export function draftSlipToTrackedTicket(input: {
   now?: string;
 }): TrackedTicket {
   const { draft, spine } = input;
+  const ingestion = draft.ingestion;
   const createdAt = input.now ?? new Date().toISOString();
   const parserDerived = Boolean(draft.ingestion) || sourceLooksParserDerived(draft.legs);
   const hasReviewFlags = draft.legs.some((leg) => leg.deadLegRisk === 'high');
@@ -98,14 +173,20 @@ export function draftSlipToTrackedTicket(input: {
       ? `ticket_${draft.trace_id}`
       : fallbackTicketId(draft.legs);
 
+  if (draft.ingestion) {
+    const blocked = reviewedTrackingBlocker(draft);
+    if (blocked) throw new Error(blocked);
+  }
   return {
     ticketId,
     createdAt,
     sourceHint: draft.ingestion?.origin ?? (parserDerived ? 'screenshot' : 'xray'),
-    rawSlipText: draft.ingestion?.rawExtractedText || draft.legs
+    rawSlipText: draft.ingestion ? '' : draft.legs
       .map((leg) => `${leg.player} ${leg.line}${leg.odds ? ` (${leg.odds})` : ''}`)
       .join('\n'),
-    legs: draft.legs.map((leg, index) => toTrackedLeg(leg, index, draft.ingestion)),
+    legs: ingestion
+      ? ingestion.confirmedLegs.map(leg => toReviewedTrackedLeg(leg, ticketId, ingestion.origin))
+      : draft.legs.map((leg, index) => toTrackedLeg(leg, index, ticketId)),
     trace_id: draft.trace_id ?? spine.trace_id,
     slip_id: draft.slip_id ?? spine.slip_id,
     sport: spine.sport,

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 
 import { XRayBriefing } from '@/src/components/xray/XRayBriefing';
+import { TicketPulseLaunch } from '@/src/components/track/TicketPulseLaunch';
 import { useNervousSystem } from '@/src/components/nervous/NervousSystemContext';
 import { SUPPORTED_MARKET_TYPES, type MarketType } from '@/src/core/markets/marketType';
 import { reviewedEvidenceBrief, type ReviewedEvidenceBrief, type TicketEvidence, type TicketEvidenceRequest, type TicketEvidenceResponse } from '@/src/core/run/ticketEvidence';
@@ -210,6 +211,9 @@ export function ReviewedTicketXRay({ ingestion }: { ingestion: DraftSlipIngestio
         <p className="text-sm leading-6 text-slate-200">{action}</p>
         {mode === 'incomplete' ? <Link className={linkStyle} href={nervous.toHref('/ingest', { resume: '1' })}>Return to ticket review</Link> : null}
       </section>
+      {mode === 'incomplete' ? (
+        <p className="text-sm text-amber-100">Confirm every selection on the complete ticket before tracking it in Pulse.</p>
+      ) : <TicketPulseLaunch reviewed={ingestion} />}
       {evidence?.sourceBrief ? <SourceCoverage brief={evidence.sourceBrief} confirmed={legs.length} /> : null}
       <section className="space-y-2 border-t border-white/10 pt-4">
         <h2 className={label}>Inspect Each Leg</h2>

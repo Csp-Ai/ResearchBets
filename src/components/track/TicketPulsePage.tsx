@@ -46,13 +46,13 @@ export function TicketPulsePage() {
           <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
             <div className="max-w-3xl">
               <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-emerald-100/60">
-                ResearchBets live read
+                ResearchBets follow-along
               </div>
               <h1 className="mt-3 text-[32px] font-semibold leading-[1.02] tracking-[-0.045em] sm:text-[48px]">
                 What changed since X-Ray?
               </h1>
               <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-400">
-                Pulse keeps the same ticket thesis alive during the game: what is carrying, what is under pressure, and whether the original weak point still matters.
+                Follow saved selections as source coverage becomes available. Saved reviews and in-game progress do not verify sportsbook grades.
               </p>
             </div>
 

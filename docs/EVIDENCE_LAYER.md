@@ -95,3 +95,25 @@ The existing rate-limited `POST /api/run/ticket-evidence` still owns ResearchBet
 The runtime artifact at `src/core/evidence/generated/bender-evidence-reasoning.cjs` is a byte-for-byte, dependency-free copy of [Bender's canonical rules](https://github.com/Csp-Ai/Bender/blob/0e42d5e139f827ad519f092ab8f19c4c7f27fe0a/site/lib/evidence-reasoning.js). SHA-256: `18fe7305dbaca0881f7ce03a24563d109373ed6b9c4630daffc06347437ead69`. It runs only on the ResearchBets server. Do not edit it here: make a reviewed change in Bender first, export the exact file with `git show <pinned-commit>:site/lib/evidence-reasoning.js`, and update the pinned integrity test and this record together. This keeps both repositories on one authored rule set, without adding remote script execution, production cross-origin calls or a package dependency.
 
 Run `npx vitest run app/api/run/ticket-evidence/__tests__/route.test.ts src/core/evidence/__tests__/benderSharedArtifact.test.ts tests/reviewed-xray-source-coverage.test.tsx` for the route, artifact and reviewed UI fixtures. Verify the real mobile workflow and source coverage on a paired protected preview before changing any serving alias. Browser fixtures do not establish Safari acceptance, live provider coverage, or verified historical hit rates.
+
+## Reviewed screenshots into Pulse
+
+The follow-on candidate distinguishes the three steps: OCR and ticket review, explicit local save to Ticket Pulse, and independent live evidence. Only a complete reviewed ticket can enter this new Pulse path. The tracker keeps exact selection terms (including ladder and contract side) and ticket-scoped leg IDs, not the raw image or full OCR/paste text. It shows all saved legs, including unsupported selections.
+
+No provider is called automatically for these imports. The existing NFL player-progress request is not proof of an imported event or an official ticket grade. A score, quote, game clock, screenshot and candidate matchup are not settlement. The status contract requires exact ticket, leg, event and selection identity; stale or missing evidence stays Unknown, a final game without an official market grade stays ungraded, and only a verified loss can mark the ticket eliminated. No new provider service, cash-out, wager placement or automatic user notification is enabled.
+
+Real-format import regression targets: priced sportsbook team-moneyline detail versus header/status rows; mixed-sport contract combos across overlapping screenshots, including a missing displayed quote and changing quotes for the same terms. Original customer images and OCR payloads must not be committed or sent to external testing services. The next live work is an explicit verified event-linking flow, budget-bounded source status lookup, and independent market grading as supported. Keep any unsupported selection Unknown and show it in the denominator.
+
+
+### Reviewed Pulse incident acceptance
+
+Run `npx vitest run src/core/live/__tests__/reviewedTicketFollow.test.ts src/components/track/__tests__/ReviewedTicketFollow.test.tsx` against the exact candidate commit. Record its SHA and results. The fixture gate tests each incident on its own: stale or mismatched data stays Unknown, fresh final scores without a grade stay Awaiting grade, and mirrored, competing, incomplete or misbound grade records cannot confirm or overwrite settlement.
+
+A verified grade must arrive from the trusted server join with an explicit settlement authority and stable record ID. Verified grades are retained as historical results, not expired like a live score. A revision must explicitly reference the prior record, retain the exact selection and authority, and advance in observation time. Only a complete, bounded, unbranched chain can revise a grade. The evaluator does not authenticate a provider or infer authority from a display name; the future join must do so and keep settlement history available. These synthetic tests establish decision behavior only. There is no live grade adapter, new dependency, provider request, or external effect.
+
+
+### Private local ticket review
+
+The screenshot and paste workflow on `/ingest` now uses the existing deterministic parser in a lazily loaded browser bundle. Raw OCR and pasted text are neither posted to the parsing endpoint nor saved in new reviewed drafts. The default path does not upload the file; explicitly opting in to save an original still uses the existing signed-in upload route. Opening X-Ray can request research using reviewed selection fields, not the source image or raw ticket text. The legacy same-origin `/api/slips/parseText` route remains for older tracker/control flows; this is not a claim that every intake surface is local.
+
+Regression tests must check request egress and saved data, not just UI copy. Maintain coverage for screenshot provenance, overlap/partial import, explicit confirmation and manual corrections, and synthetic private ID markers that must not enter a reviewed draft or outbound request.

@@ -124,6 +124,12 @@ function isDirectionalMarketRow(row: string): boolean {
   return /^(?:(?:over|under)\s+\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*\+)\s+/i.test(row) &&
     !canonicalMarket(row).inferred;
 }
+function pricedMoneylineSelection(row: string): boolean {
+  // The price is part of the selection title, not a game score or the
+  // headline parlay price. Demand the separate MONEYLINE label as well.
+  return /^[A-Z][A-Za-z0-9'.&-]*(?:\s+[A-Za-z0-9][A-Za-z0-9'.&-]*){0,5}\s+[+-][1-9]\d{2,4}$/i.test(row) &&
+    !/\b(?:parlay|payout|potential|pending|returned|risk|bet placed|stake|wager|moneyline)\b/i.test(row);
+}
 function isIsolatedOdds(row: string): boolean {
   return /^[+-]\d{3,5}$/.test(row);
 }
@@ -141,7 +147,7 @@ function coalesceSportsbookFragments(lines: string[]): string[] {
       continue;
     }
     // DraftKings often puts MONEYLINE and PRA ladder targets on their own row.
-    if (isStandalonePlayer(current) && /^moneyline$/i.test(following)) {
+    if ((isStandalonePlayer(current) || pricedMoneylineSelection(current)) && /^moneyline$/i.test(following)) {
       output.push(current + ' moneyline');
       index += 1;
       continue;
@@ -265,6 +271,11 @@ const PARLAY_HEADING = /^(?:\d{1,2}(?:\s+|-)legs?\s+)?(?:same game parlay|sgp|pa
 
 function looksLikeCandidateLeg(line: string): boolean {
   if (PARLAY_HEADING.test(line)) return false;
+  if (/^(?:\d+(?:\.\d+)?\s*)?(?:PTS?|POINTS?)\s+(?:PENDING|EARNED|REWARDED|AVAILABLE|SETTLED)\b/i.test(line)) return false;
+  // Collapsed summaries such as TEAM MONEYLINE, TEAM MONEYLINE are not
+  // independent detail rows and expose neither underlying selection price.
+  if (line.includes(',') && line.split(',').every((part) => /\bmoneyline\s*$/i.test(part.trim()))) return false;
+  if (/^moneyline$/i.test(line)) return false;
   if (/^\d{1,2}\s+leg\s+same game parlay\+|\bmarkets?\s+combo\b|^combo\s*[·•]|^\+\d+\s+more markets?\b/i.test(line)) return false;
   if (!canonicalMarket(line).inferred) return true;
   if (/\b(over|under)\s+\d+(?:\.\d+)?\b/i.test(line)) return true;
@@ -298,12 +309,40 @@ function unresolvedFallback(rawText: string, sourceHint: string): TrackedTicketL
  * American odds. Return review-only candidates with quotedContractPercent,
  * never an invented implied probability or a synthetic betting payout.
  */
+function cleanKalshiRow(input: string): string {
+  return input.trim().replace(/^(?:(?:\[\s*\]|\d{1,2}\]|[@©®&•])\s*)+/, '')
+    // A standalone numeric OCR icon is not part of a selection name.
+    .replace(/^\d{1,2}\s+(?=[A-Za-z].+\bto\s+win\b)/i, '')
+    .replace(/\s+/g, ' ').trim();
+}
+function kalshiQuote(raw: string | undefined): number | undefined {
+  if (raw == null) return undefined;
+  const quote = Number(raw);
+  return Number.isInteger(quote) && quote >= 0 && quote <= 100 ? quote : undefined;
+}
+
 function parseKalshiCandidates(rawLines: string[], sourceHint: string): TrackedTicketLeg[] {
   const candidates: TrackedTicketLeg[] = [];
   let league = 'Unknown';
   let matchup: string | undefined;
-  for (const raw of rawLines) {
-    const row = raw.replace(/\s+/g, ' ').trim();
+  for (let index = 0; index < rawLines.length; index += 1) {
+    const raw = rawLines[index]!;
+    let row = cleanKalshiRow(raw);
+    const following = rawLines[index + 1] ? cleanKalshiRow(rawLines[index + 1]!) : '';
+    // Some narrow screens wrap a team and its contract onto separate rows.
+    if (/^[A-Z][A-Za-z'.&-]*(?:\s+[A-Za-z0-9][A-Za-z0-9'.&-]*){0,5}$/.test(row) &&
+        !/\b(?:kalshi|combo|markets?|total|open|closed|positions?|cost|payout|cash|at|vs|versus)\b/i.test(row) &&
+        /^to\s+win(?:\s*[\x3a@\u2014\u2013\x2d]?\s*(?:\d{1,3}\s*%|[—–-]))?$/i.test(following)) {
+      row += ' ' + following;
+      index += 1;
+    }
+    // A standalone percent immediately after a win row is that row's
+    // displayed quote. A separator or placeholder must stay unknown.
+    const quoteLine = rawLines[index + 1]?.trim();
+    if (/\bto\s+win\s*:?$/i.test(row) && quoteLine && /^(?:\d{1,3}\s*%|[—–-])$/.test(quoteLine)) {
+      row += ' ' + quoteLine;
+      index += 1;
+    }
     if (/^(?:NCAA Football|College Football|CFB)$/i.test(row)) { league = 'NCAAF'; matchup = undefined; continue; }
     if (/^NBA$/i.test(row)) { league = 'NBA'; matchup = undefined; continue; }
     if (/^NHL$/i.test(row)) { league = 'NHL'; matchup = undefined; continue; }
@@ -326,13 +365,13 @@ function parseKalshiCandidates(rawLines: string[], sourceHint: string): TrackedT
         threshold: Number(contractNo[3]), thresholdObserved: true,
         direction: 'over', directionObserved: false,
         contractSide: 'no', unsupportedMarket: true,
-        quotedContractPercent: contractNo[4] ? Number(contractNo[4]) : undefined,
+        quotedContractPercent: kalshiQuote(contractNo[4]),
         odds: undefined, source: sourceHint, parseConfidence: 'low',
         needsReview: true, rawText: row, teams: matchup
       });
       continue;
     }
-    const win = selection.match(/^(.+?)\s+to\s+win(?:\s*:?\s*(\d{1,3})\s*%)?$/i);
+    const win = selection.match(/^(.+?)\s+to\s+win(?:\s*[\x3a@\u2014\u2013\x2d]?\s*(?:(\d{1,3})\s*%|[—–-]))?$/i);
     if (win && !/^(?:cost|max payout|cash|open|position)/i.test(win[1]!)) {
       candidates.push({
         legId: 'leg-' + (candidates.length + 1), league,
@@ -340,7 +379,7 @@ function parseKalshiCandidates(rawLines: string[], sourceHint: string): TrackedT
         marketType: 'moneyline', marketLabel: 'Moneyline (contract: ' + contractSide.toUpperCase() + ')',
         threshold: 0, thresholdObserved: true, direction: 'over',
         directionObserved: contractSide === 'yes', contractSide, unsupportedMarket: contractSide === 'no',
-        quotedContractPercent: win[2] ? Number(win[2]) : undefined,
+        quotedContractPercent: kalshiQuote(win[2]),
         source: sourceHint, parseConfidence: 'medium', needsReview: true,
         rawText: row, teams: matchup
       });
@@ -360,7 +399,7 @@ function parseKalshiCandidates(rawLines: string[], sourceHint: string): TrackedT
         unsupportedMarket: unsupported,
         threshold: Number(prop[2]), thresholdObserved: true,
         direction: 'over', directionObserved: contractSide === 'yes', contractSide,
-        quotedContractPercent: prop[4] ? Number(prop[4]) : undefined,
+        quotedContractPercent: kalshiQuote(prop[4]),
         source: sourceHint, parseConfidence: unsupported ? 'low' : 'medium', needsReview: true,
         rawText: row, teams: matchup
       });

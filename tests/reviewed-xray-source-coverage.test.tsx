@@ -5,8 +5,12 @@ import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { ReviewedTicketXRay } from '@/src/components/xray/ReviewedTicketXRay';
-import type { DraftSlipIngestion } from '@/src/core/slips/draftSlipStore';
+import { DRAFT_SLIP_STORAGE_KEY, DraftSlipStore, type DraftSlipIngestion } from '@/src/core/slips/draftSlipStore';
+import { listTrackedTickets } from '@/src/core/track/store';
 import { renderWithProviders } from '@/src/test-utils/renderWithProviders';
+
+const push = vi.hoisted(() => vi.fn());
+vi.mock('next/navigation', () => ({ useRouter: () => ({push}) }));
 
 const first: DraftSlipIngestion = {
   origin: 'screenshot', userTicketStatus: 'proposed', rawExtractedText: 'TEST private OCR text',
@@ -24,7 +28,7 @@ const payload = {
   },
 };
 const stub = (data: unknown) => vi.fn(async () => Response.json(data));
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); sessionStorage.clear(); push.mockReset(); });
 
 it('renders checked coverage separately from ticket confirmation without a second context request', async () => {
   const f = stub(payload);
@@ -74,4 +78,62 @@ it('shows a sample count and date range without a hit-rate claim', async () => {
   fireEvent.click(screen.getByText(/Test Player · points · 10\+/));
   expect(screen.getByText('Sample: 2 game logs, 2026-12-01 to 2026-12-04. Not complete coverage.')).toBeTruthy();
   expect(screen.queryByText(/hit rate/i)).toBeNull();
+});
+
+
+it('tracks only on explicit click, saves exact confirmed selections locally, and navigates to Pulse', async () => {
+  vi.stubGlobal('fetch', stub({byLegId: {}}));
+  const ingestion = {...first, confirmedLegs: [first.confirmedLegs[0]!]};
+  DraftSlipStore.replaceState({
+    slip_id: 'reviewed-slip', trace_id: 'reviewed-trace', ingestion,
+    legs: [{id:'a', marketType:'points', player:'Test Player', line:'10+'}],
+  });
+  renderWithProviders(<ReviewedTicketXRay ingestion={ingestion} />);
+  const button = await screen.findByRole('button', {name: 'Save to Pulse'});
+  expect(listTrackedTickets()).toEqual([]);
+  expect(push).not.toHaveBeenCalled();
+  fireEvent.click(button);
+  expect(listTrackedTickets()[0]?.legs).toMatchObject([
+    {legId:'ticket_reviewed-slip:a', player:'Test Player', threshold:10, ladder:true},
+  ]);
+  expect(listTrackedTickets()[0]?.rawSlipText).toBe('');
+  const route = new URL(String(push.mock.calls[0]?.[0]), 'https://fixture.test');
+  expect(route.pathname).toBe('/pulse');
+  expect(route.searchParams.get('ticketId')).toBe('ticket_reviewed-slip');
+  expect(route.searchParams.get('trace_id')).toBe('reviewed-trace');
+});
+
+it('refuses to track an incomplete reviewed ticket', async () => {
+  vi.stubGlobal('fetch', stub({byLegId: {}}));
+  const ingestion = {...first, recognizedLegCount: 2, confirmedLegs: [first.confirmedLegs[0]!]};
+  DraftSlipStore.replaceState({
+    slip_id:'reviewed-slip', trace_id:'reviewed-trace', ingestion,
+    legs:[{id:'a', marketType:'points', player:'Test Player', line:'10+'}],
+  });
+  renderWithProviders(<ReviewedTicketXRay ingestion={ingestion} />);
+  await screen.findByText('Confirm every selection on the complete ticket before tracking it in Pulse.');
+  expect((screen.getByRole('button', {name:'Save to Pulse'}) as HTMLButtonElement).disabled).toBe(true);
+  expect(listTrackedTickets()).toEqual([]);
+});
+
+
+it('rechecks the tab and reviewed identity at click time', async () => {
+  vi.stubGlobal('fetch', stub({byLegId: {}}));
+  const ingestion = {...first, confirmedLegs: [first.confirmedLegs[0]!]};
+  const draft = {
+    slip_id:'reviewed-slip', trace_id:'reviewed-trace', ingestion,
+    legs:[{id:'a', marketType:'points' as const, player:'Test Player', line:'10+'}],
+  };
+  DraftSlipStore.replaceState(draft);
+  renderWithProviders(<ReviewedTicketXRay ingestion={ingestion} />);
+  const button = await screen.findByRole('button', {name:'Save to Pulse'});
+  // Simulate a newer record reaching storage before the reactive state updates.
+  sessionStorage.setItem(DRAFT_SLIP_STORAGE_KEY, JSON.stringify({
+    ...draft, version:2, trace_id:'changed-trace',
+  }));
+  window.history.replaceState({}, '', '/stress-test?slip_id=reviewed-slip&trace_id=reviewed-trace');
+  fireEvent.click(button);
+  expect(await screen.findByText(/Ticket not saved/)).toBeTruthy();
+  expect(listTrackedTickets()).toEqual([]);
+  expect(push).not.toHaveBeenCalled();
 });

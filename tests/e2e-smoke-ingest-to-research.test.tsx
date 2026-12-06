@@ -31,18 +31,10 @@ describe('smoke: screenshot/paste review to X-Ray', () => {
     push.mockReset();
     window.localStorage.clear();
     window.sessionStorage.clear();
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('Unexpected request during local import'); }));
   });
 
   it('keeps unknown or unreadable text out of X-Ray', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
-      ok: true,
-      data: {
-        ticketId: 'unreadable', legs: [{
-          ...validLeg, league: 'Unknown', player: 'Needs review',
-          marketLabel: 'Needs review', needsReview: true, parseConfidence: 'low'
-        }]
-      }
-    }), { status: 200 })));
     renderWithProviders(<IngestionPage />);
     fireEvent.click(screen.getByRole('button', { name: 'Paste ticket' }));
     fireEvent.change(screen.getByPlaceholderText(/paste each leg on a new line/i), {
@@ -58,23 +50,17 @@ describe('smoke: screenshot/paste review to X-Ray', () => {
   });
 
   it('requires explicit leg confirmation and preserves ticket identity', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
-      ok: true,
-      data: {
-        ticketId: 'ticket-1', rawSlipText: validLeg.rawText, sourceHint: 'paste',
-        createdAt: '2026-11-21T00:00:00.000Z', legs: [validLeg]
-      }
-    }), { status: 200 })));
     renderWithProviders(<IngestionPage />);
     fireEvent.click(screen.getByRole('button', { name: 'Paste ticket' }));
     fireEvent.change(screen.getByPlaceholderText(/paste each leg on a new line/i), {
-      target: { value: 'FanDuel Sportsbook\n' + validLeg.rawText }
+      target: { value: 'FanDuel Sportsbook\n' + validLeg.rawText + '\nAccount ID: PRIVATE-SMOKE-CANARY' }
     });
     fireEvent.click(screen.getByRole('button', { name: 'Review extracted ticket' }));
     await waitFor(() => expect(screen.getByRole('checkbox', { name: /Confirm leg 1/ })).toBeTruthy());
     expect(push).not.toHaveBeenCalled();
     expect((screen.getByLabelText(/Sportsbook \(OCR suggestion: FanDuel/) as HTMLSelectElement).value).toBe('FanDuel');
     fireEvent.change(screen.getByLabelText(/Sportsbook \(OCR suggestion: FanDuel/), {target: {value:'DraftKings'}});
+    fireEvent.change(screen.getByRole('region', { name: 'Leg 1' }).querySelector('select')!, { target: { value: 'NBA' } });
     fireEvent.click(screen.getByRole('checkbox', { name: /Confirm leg 1/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Analyze My Ticket' }));
 
@@ -86,6 +72,7 @@ describe('smoke: screenshot/paste review to X-Ray', () => {
     expect(draft.ingestion?.observedSportsbook).toBe('FanDuel');
     expect(draft.ingestion?.userSelectedSportsbook).toBe('DraftKings');
     expect(draft.ingestion?.origin).toBe('paste');
+    expect(JSON.stringify(draft)).not.toContain('PRIVATE-SMOKE-CANARY');
     expect(draft.ingestion?.parsedCandidate).toHaveLength(1);
     expect(draft.legs[0]?.player).toBe('Jayson Tatum');
     const tracked = draftSlipToTrackedTicket({
@@ -98,6 +85,6 @@ describe('smoke: screenshot/paste review to X-Ray', () => {
     expect(tracked.provenance?.review_state).toBe('reviewed');
     expect(tracked.legs[0]?.source).toBe('paste_reviewed');
     expect(tracked.legs[0]?.league).toBe('NBA');
-    expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes('/api/slips/submit'))).toBe(false);
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

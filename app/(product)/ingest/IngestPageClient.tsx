@@ -9,18 +9,15 @@ import { appendQuery } from '@/src/components/landing/navigation';
 import { Button } from '@/src/components/ui/button';
 import { Surface } from '@/src/components/ui/surface';
 import { SUPPORTED_MARKET_TYPES, type MarketType } from '@/src/core/markets/marketType';
-import type { TrackedTicket, TrackedTicketLeg } from '@/src/core/track/types';
+import type { TrackedTicketLeg } from '@/src/core/track/types';
 import { inspectScreenshotTicket, screenshotCoverage, type ScreenshotTicketMetadata } from '@/src/core/track/screenshotTicketMetadata';
 import { DraftSlipStore, type TicketAnalysisMode } from '@/src/core/slips/draftSlipStore';
+import { reconcileComboScreenshotOverlap } from '@/src/core/track/comboScreenshotOverlap';
 import { summarizeScreenshotPreflight } from '@/src/core/track/screenshotPreflight';
 
-type ParseTextResponse = {
-  ok: boolean;
-  data?: TrackedTicket;
-  error?: { message?: string };
-};
 type TicketStatus = 'proposed' | 'placed' | 'live' | 'settled' | 'unknown';
 const MAX_SCREENSHOTS = 4;
+const MAX_PARSE_CHARS = 20_000;
 const MAX_SCREENSHOT_BYTES = 8 * 1024 * 1024;
 const ACCEPTED_IMAGES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 const LEAGUES = ['Unknown', 'NFL', 'NBA', 'MLB', 'NHL', 'NCAAF', 'NCAAB', 'Soccer', 'Other'] as const;
@@ -39,7 +36,7 @@ function detectSportsbook(rawText: string): string {
 function keyForLeg(leg: TrackedTicketLeg): string {
   return [
     leg.player.trim().toLowerCase(), leg.marketType, leg.threshold,
-    leg.direction, (leg.teams ?? leg.gameId ?? '').trim().toLowerCase()
+    leg.direction, Boolean(leg.ladder), leg.contractSide ?? '', (leg.teams ?? leg.gameId ?? '').trim().toLowerCase()
   ].join('|');
 }
 
@@ -162,22 +159,25 @@ export default function IngestionPage() {
       if (!identityRef.current.traceId) identityRef.current.traceId = nervous.trace_id ?? crypto.randomUUID();
       const segments = source === 'screenshot' && screenshotParts?.length
         ? screenshotParts : [{ text, imageIndex: 0 }];
-      const responses = await Promise.allSettled(segments.map(async (segment) => {
-        const response = await fetch('/api/slips/parseText', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
-          body: JSON.stringify({
-            text: segment.text, sourceHint: source, slip_id: identityRef.current.slipId,
-            trace_id: identityRef.current.traceId
-          })
-        });
-        const payload = await response.json().catch(() => ({})) as ParseTextResponse;
-        if (!response.ok || !payload.ok || !payload.data) {
-          throw new Error(payload.error?.message ?? 'Could not recognize the complete ticket.');
+      // Load the existing deterministic parser only when there is something to read.
+      // Neither raw text nor an original image is needed on the server for parsing.
+      const { parseSlipTextToLegs } = await import('@/src/core/track/slipParser');
+      if (signal?.aborted) return;
+      const responses = segments.map((segment) => {
+        try {
+          const input = segment.text.trim();
+          if (input.length > MAX_PARSE_CHARS) throw new Error('Ticket text is too long.');
+          return {
+            status: 'fulfilled' as const,
+            value: parseSlipTextToLegs(input, source).map((leg) => ({
+              ...leg,
+              sourceScreenshotIndex: source === 'screenshot' && screenshotParts ? segment.imageIndex : undefined
+            }))
+          };
+        } catch {
+          return { status: 'rejected' as const };
         }
-        return payload.data.legs.map((leg) => ({
-          ...leg, sourceScreenshotIndex: source === 'screenshot' && screenshotParts ? segment.imageIndex : undefined
-        }));
-      }));
+      });
       if (signal?.aborted) return;
       const successful = responses.flatMap((result) => result.status === 'fulfilled' ? result.value : []);
       const failed = responses.flatMap((result, index) =>
@@ -192,8 +192,16 @@ export default function IngestionPage() {
         setFailedScreenshotsReviewed(false);
         setCanRetry(true);
       }
-      const candidate = cleanParsedLegs(successful);
-      setTicketMetadata(inspectScreenshotTicket(text));
+      const metadata = inspectScreenshotTicket(text);
+      const reconciliation = source === 'screenshot' && screenshotParts
+        ? reconcileComboScreenshotOverlap(successful, screenshotParts)
+        : { legs: successful, overlapCount: 0, needsSeparation: false };
+      const candidate = cleanParsedLegs(reconciliation.legs);
+      setTicketMetadata(reconciliation.needsSeparation ? {
+        ...metadata,
+        declaredCountConflict: true,
+        warnings: [...metadata.warnings, 'Multiple combo screenshots could not be matched safely. Verify one ticket at a time.']
+      } : metadata);
       setParsedCandidate(candidate.map((leg) => ({ ...leg })));
       const observed = detectSportsbook(text);
       setObservedSportsbook(observed);
@@ -202,7 +210,11 @@ export default function IngestionPage() {
       setConfirmedIds([]);
       setHasParsed(true);
       setOrigin(source);
-      if (candidate.some((leg, i) => duplicateOf(leg, i, candidate) >= 0)) {
+      if (reconciliation.overlapCount > 0) {
+        setNotice(reconciliation.overlapCount + ' matching selections overlapped across screenshots. Conflicting quotes are unavailable. Review against the originals before confirming.');
+      } else if (reconciliation.needsSeparation) {
+        setNotice('These combo screenshots could not be matched safely. Review each capture and upload only one ticket. No selections were removed.');
+      } else if (candidate.some((leg, i) => duplicateOf(leg, i, candidate) >= 0)) {
         setNotice('Possible repeated rows detected. Compare each screenshot and remove duplicates yourself; no leg was deleted.');
       } else if (!candidate.length || candidate.every((leg) => leg.player === 'Needs review')) {
         setNotice('No reliable selections found. Compare the screenshot, correct the text, or add each missing leg below.');
@@ -370,7 +382,7 @@ export default function IngestionPage() {
   const unresolvedScreenshots = failedScreenshots.length > 0 && !failedScreenshotsReviewed;
   const isPartial = Boolean(completeness?.incomplete || unresolvedScreenshots || confirmedIds.length !== reviewedLegs.length);
   const correctionCount = reviewedLegs.filter((leg, index) => Boolean(reviewProblem(leg)) || duplicateOf(leg, index, reviewedLegs) >= 0).length;
-  const canConfirmTicket = reviewedLegs.length > 0 && correctionCount === 0;
+  const canConfirmTicket = reviewedLegs.length > 0 && correctionCount === 0 && !ticketMetadata?.declaredCountConflict;
   const ticketConfirmed = canConfirmTicket && confirmedIds.length === reviewedLegs.length;
   const describeSelection = (leg: TrackedTicketLeg) => {
     if (leg.unsupportedMarket || leg.marketLabel === 'Needs review') return leg.marketLabel ?? 'Market needs review';
@@ -424,9 +436,9 @@ export default function IngestionPage() {
         origin, userTicketStatus: ticketStatus,
         observedSportsbook, userSelectedSportsbook: selectedSportsbook,
         ticketMetadata: ticketMetadata ?? undefined, analysisMode, coverageNote, recognizedLegCount: identifiedLegCount,
-        reviewedLegs: reviewedLegs.map((leg) => ({ ...leg, rawText: undefined })),
+        reviewedLegs: reviewedLegs.map((leg) => ({ ...leg, rawText: undefined, rawPlayer: undefined })),
         unreadableScreenshots: unresolvedScreenshots ? failedScreenshots : undefined,
-        rawExtractedText: origin === 'screenshot' ? '' : slipText,
+        rawExtractedText: '',
         parsedCandidate: parsedCandidate.map((leg) => ({
           legId: leg.legId, sourceScreenshotIndex: leg.sourceScreenshotIndex, player: leg.player,
           league: leg.league, marketType: leg.marketType,
@@ -483,7 +495,7 @@ export default function IngestionPage() {
         <p className="text-xs text-slate-400">Choose up to four PNG, JPEG or WebP images, up to 8 MB each.</p>
         <details className="text-xs text-slate-300">
           <summary className="min-h-11 cursor-pointer py-3">Screenshot privacy and saving</summary>
-          <p className="my-2">Images stay on your device by default. Extracted text is sent to ResearchBets to find the selections.</p>
+          <p className="my-2">Images and ticket text stay on this device during review by default. Opening X-Ray may send reviewed selections for research. Saving originals is optional.</p>
           <label className="flex min-h-11 items-center gap-2">
             <input type="checkbox" checked={saveOriginal} onChange={(event) => setSaveOriginal(event.target.checked)} disabled={isOcrRunning || isReading} />
             Save screenshots to my signed-in history
@@ -640,7 +652,7 @@ export default function IngestionPage() {
                   }}>Remove row</button>
                 </div>
                 {leg.sourceScreenshotIndex ? <p className="text-xs text-slate-300">Source: screenshot {leg.sourceScreenshotIndex}</p> : null}
-                {leg.rawText ? <p className="break-words rounded bg-slate-900 p-2 text-xs text-slate-400">Source text: {leg.rawText}</p> : <p className="text-xs text-slate-400">Manually added leg</p>}
+                {leg.rawText ? <p className="break-words rounded bg-slate-900 p-2 text-xs text-slate-400">Source text: {leg.rawText}</p> : <p className="text-xs text-slate-400">{leg.source === 'manual_review' ? 'Manually added leg' : 'Source text is not saved with the draft.'}</p>}
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <label className="block text-xs">Player / team
                     <input className="mt-1 w-full min-w-0 rounded-lg border border-white/20 bg-slate-950 p-3 text-base"
@@ -721,7 +733,9 @@ export default function IngestionPage() {
             <input type="checkbox" checked={ticketConfirmed} disabled={!canConfirmTicket} onChange={(event) => setConfirmedIds(event.target.checked ? reviewedLegs.map(leg => leg.legId) : [])} />
             I checked all {reviewedLegs.length} selections against my screenshot.
           </label>
-          {!canConfirmTicket ? <p className="text-xs text-amber-200">Resolve flagged selections first, or confirm individual readable selections under Edit for partial research.</p> : null}
+          {!canConfirmTicket ? <p className="text-xs text-amber-200">{ticketMetadata?.declaredCountConflict
+            ? 'Confirm one ticket at a time. Individual readable selections can still be reviewed separately.'
+            : 'Resolve flagged selections first, or confirm individual readable selections under Edit for partial research.'}</p> : null}
           <p className="text-xs text-slate-400">{confirmedIds.length} of {reviewedLegs.length} legs confirmed. Missing prices remain unknown; no payout is inferred.</p>
           {error ? <p className="rounded-lg border border-rose-400/40 bg-rose-950/20 p-3 text-sm text-rose-200" role="alert">{error}</p> : null}
           <Button intent="primary" onClick={onAnalyze} disabled={isReading || isOcrRunning}>{confirmedIds.length > 0 && isPartial ? 'Open Partial Research' : 'Analyze My Ticket'}</Button>
