@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import React from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { NervousSystemProvider } from '@/src/components/nervous/NervousSystemContext';
@@ -22,6 +22,7 @@ function renderFlow(mode: 'demo' | 'live' = 'demo') {
 }
 
 describe('Track slip flow', () => {
+  afterEach(() => vi.unstubAllGlobals());
   beforeEach(() => {
     window.localStorage.clear();
     vi.restoreAllMocks();
@@ -29,13 +30,11 @@ describe('Track slip flow', () => {
   });
 
   it('tracks via verify screen and applies edits before saving', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => ({
-      ok: true,
-      json: async () => ({ ok: true, data: { ticketId: 'ticket_parse', createdAt: '2026-02-26T10:00:00.000Z', sourceHint: 'paste', rawSlipText: 'Jayson Tatum over 29.5 points -110', legs: [{ legId: 'leg-1', league: 'NBA', player: 'Jayson Tatum', marketType: 'points', threshold: 29.5, direction: 'over', source: 'fanduel', parseConfidence: 'high' }] } })
-    })));
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
 
     renderFlow('demo');
-    fireEvent.change(screen.getByLabelText('Paste slip'), { target: { value: 'Jayson Tatum over 29.5 points -110' } });
+    fireEvent.change(screen.getByLabelText('Paste slip'), { target: { value: 'NBA Jayson Tatum over 29.5 points -110\nAccount ID: KEEP-THIS-LOCAL' } });
     fireEvent.click(screen.getByRole('button', { name: 'Track slip' }));
 
     await waitFor(() => expect(screen.getByText('Verify tracked slip')).toBeTruthy());
@@ -44,5 +43,8 @@ describe('Track slip flow', () => {
 
     await waitFor(() => expect(listTrackedTickets()).toHaveLength(1));
     expect(listTrackedTickets()[0]?.legs[0]?.threshold).toBe(30.5);
+    expect(listTrackedTickets()[0]?.rawSlipText).toBe('');
+    expect(localStorage.getItem('rb:tracked-tickets:v1')).not.toMatch(/KEEP-THIS-LOCAL|rawPlayer|rawText/);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

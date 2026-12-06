@@ -14,7 +14,8 @@ import {
   type SportsDataNflBoxScore,
 } from '@/src/core/live/nflLiveNormalizer';
 import { fetchJsonWithCache } from '@/src/core/sources/fetchJsonWithCache';
-import type { CoverageReason, TrackedTicket, TrackedTicketLeg } from '@/src/core/track/types';
+import type { CoverageReason } from '@/src/core/track/types';
+import type { LiveLookupLeg, LiveLookupTicket } from '@/src/core/track/liveTicketRequest';
 
 const SOURCE = 'sportsdataio-live-nfl';
 const DEFAULT_BASE_URL = 'https://api.sportsdata.io/v3';
@@ -32,11 +33,11 @@ type LiveNflResult = {
   warnings: string[];
 };
 
-const homeTeamForLeg = (leg: TrackedTicketLeg): string | undefined =>
+const homeTeamForLeg = (leg: LiveLookupLeg): string | undefined =>
   homeTeamFromGameId(leg.gameId) ?? homeTeamFromGameId(leg.teams);
 
 const emptyCoverageFor = (
-  tickets: TrackedTicket[],
+  tickets: LiveLookupTicket[],
   reason: CoverageReason,
 ): LiveCoverageMap =>
   Object.fromEntries(
@@ -58,7 +59,7 @@ const emptyCoverageFor = (
   );
 
 const finalizeCoverage = (
-  tickets: TrackedTicket[],
+  tickets: LiveLookupTicket[],
   entries: Record<string, Record<string, CoverageEntry>>,
 ): LiveCoverageMap =>
   Object.fromEntries(
@@ -91,7 +92,7 @@ const readTimeframe = async <T>(
 };
 
 export async function fetchSportsDataNflLiveProgress(
-  tickets: TrackedTicket[],
+  tickets: LiveLookupTicket[],
 ): Promise<LiveNflResult> {
   const generatedAt = new Date().toISOString();
   const apiKey = resolveWithAliases(

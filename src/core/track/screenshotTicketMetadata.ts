@@ -60,11 +60,21 @@ export function inspectScreenshotTicket(rawText: string): ScreenshotTicketMetada
     /\bfan\s*duel\b/i.test(text) ? 'fanduel' : null
   ].filter(Boolean);
   const brandConflict = brands.length > 1;
+  const rows = text.split('\n').map((row) => row.trim());
+  const comboHeading = (source: string, next?: string) => {
+    // Limited OCR repair: a logo may appear as a short token such as "(IP".
+    // Strip it only at the start of an otherwise explicit Combo heading.
+    const row = source.replace(/^(?:\(|\[)[A-Za-z]{1,3}[\)\]]?\s+(?=combo\b)/i, '');
+    return row.match(/^(\d{1,2})(?:\s+|-)markets?\s+combo\b/i)?.[1]
+      ?? row.match(/^combo(?:\s*[·•\x3a\u2013\u2014\x2d]\s*|\s+)(\d{1,2})(?:\s+|-)markets?\b/i)?.[1]
+      ?? (/^combo(?:\s*[·•\x3a\u2013\u2014\x2d])?$/i.test(row)
+        ? next?.match(/^(\d{1,2})(?:\s+|-)markets?$/i)?.[1] : undefined);
+  };
   const quotedWinContracts = (text.match(/\bto\s+win\s*:?\s*\d{1,3}\s*%(?!\w)/gi) ?? []).length;
   const isKalshi = !brandConflict &&
     (brands[0] === 'kalshi' ||
       (brands.length === 0 && (
-        /\b\d{1,2}(?:\s+|-)markets?\s+combo\b|\bcombo\s*[·•]\s*\d{1,2}(?:\s+|-)markets?\b/i.test(text) ||
+        rows.some((row, index) => comboHeading(row, rows[index + 1]) != null) ||
         quotedWinContracts >= 2
       )));
   const layoutSuggestsPickem = /(?:↑|⬆)\s*\d+(?:\.\d+)?\s*(?:fantasy\s*score|reb\s*\+\s*asts?|pra)\b/i.test(text);
@@ -87,12 +97,10 @@ export function inspectScreenshotTicket(rawText: string): ScreenshotTicketMetada
           : format === 'sportsbook_ticket' ? 'american_odds'
             : 'unavailable';
 
-  const rows = text.split('\n').map((row) => row.trim());
   const headings = rows.flatMap((row, index) => {
-    const match = row.match(/^(\d{1,2})(?:\s+|-)markets?\s+combo\b/i)
-      ?? row.match(/^combo\s*[·•]\s*(\d{1,2})(?:\s+|-)markets?\b/i)
-      ?? row.match(/^(\d{1,2})(?:\s+|-)legs?\s+(?:same game parlay|sgp|parlay)(?=\s|\+|$)/i);
-    const count = Number(match?.[1]);
+    const declared = comboHeading(row, rows[index + 1])
+      ?? row.match(/^(\d{1,2})(?:\s+|-)legs?\s+(?:same game parlay|sgp|parlay)(?=\s|\+|$)/i)?.[1];
+    const count = Number(declared);
     return count > 0 && count <= 30 ? [{ count, index, text: row }] : [];
   });
   const openLabel = /\bopen positions?\b/i.test(text);

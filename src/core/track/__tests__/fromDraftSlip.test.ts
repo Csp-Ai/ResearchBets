@@ -110,3 +110,47 @@ describe('draftSlipToTrackedTicket', () => {
     expect(ticket.ticketId).toMatch(/^ticket_draft_/);
   });
 });
+
+describe('reviewed ticket to Pulse', () => {
+  const reviewed = {
+    ...baseDraft,
+    ingestion: {
+      origin: 'screenshot' as const, userTicketStatus: 'proposed' as const, rawExtractedText: 'private text',
+      confirmedAt: '2026-09-13T22:20:00.000Z', analysisMode: 'research_only' as const,
+      recognizedLegCount: 2, parsedCandidate: [],
+      confirmedLegs: [
+        {legId:'leg-1', league:'NFL', player:'Justin Jefferson', marketType:'receiving_yards',
+          marketLabel:'Receiving yards alternate', threshold:62, direction:'over' as const, ladder:true,
+          odds:'+115', teams:'GB @ MIN', sourceScreenshotIndex:2},
+        {legId:'leg-2', league:'Unknown', player:'Jordan Mason', marketType:'spread',
+          marketLabel:'No on proposition: win by over 4 points', unsupportedMarket:true,
+          contractSide:'no' as const, quotedContractPercent:57, threshold:4, direction:'over' as const},
+      ],
+    },
+  };
+
+  it('preserves exact confirmation rather than reparsing draft text and scopes IDs by ticket', () => {
+    const ticket = draftSlipToTrackedTicket({draft:reviewed, spine});
+    const second = draftSlipToTrackedTicket({draft:{...reviewed, slip_id:'slip-456'}, spine});
+    expect(ticket.rawSlipText).toBe('');
+    expect(ticket.legs).toMatchObject([
+      {legId:'ticket_slip-123:leg-1', league:'NFL', threshold:62, ladder:true, odds:'+115',
+        marketLabel:'Receiving yards alternate', teams:'GB @ MIN', sourceScreenshotIndex:2},
+      {legId:'ticket_slip-123:leg-2', league:'Unknown', contractSide:'no', quotedContractPercent:57,
+        threshold:4, unsupportedMarket:true, marketLabel:'No on proposition: win by over 4 points'},
+    ]);
+    expect(ticket.legs[0]?.gameId).toBeUndefined();
+    expect(ticket.legs[1]?.odds).toBeUndefined();
+    expect(second.legs[0]?.legId).toBe('ticket_slip-456:leg-1');
+  });
+
+  it('rejects partial, duplicate, and stale draft selection mappings', () => {
+    const make = (patch: Partial<DraftSlipState>) => draftSlipToTrackedTicket({draft:{...reviewed, ...patch}, spine});
+    expect(() => make({ingestion:{...reviewed.ingestion, analysisMode:'incomplete'}})).toThrow(/complete ticket/);
+    expect(() => make({ingestion:{...reviewed.ingestion, recognizedLegCount:3}})).toThrow(/complete ticket/);
+    expect(() => make({ingestion:{...reviewed.ingestion, unreadableScreenshots:[2]}})).toThrow(/complete ticket/);
+    expect(() => make({legs:[...reviewed.legs.slice(0,1), {...reviewed.legs[1]!, id:'other'}]})).toThrow(/no longer match/);
+    expect(() => make({legs:[reviewed.legs[0]!,reviewed.legs[0]!]})).toThrow(/no longer match/);
+    expect(() => make({slip_id:undefined})).toThrow(/does not match/);
+  });
+});
