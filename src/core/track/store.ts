@@ -16,7 +16,12 @@ type TrackedTicketStore = {
   tickets: TrackedTicket[];
 };
 
-function migrateTicket(ticket: TrackedTicket): TrackedTicket {
+function migrateTicket(input: TrackedTicket): TrackedTicket {
+  const ticket: TrackedTicket = {
+    ...input,
+    rawSlipText: '',
+    legs: input.legs.map(({ rawText: _raw, rawPlayer: _player, ...leg }) => leg),
+  };
   if (!ticket.trace_id) return ticket;
   const lineage = normalizeLineage({
     trace_id: ticket.trace_id,
