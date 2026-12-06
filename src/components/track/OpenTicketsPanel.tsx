@@ -52,7 +52,10 @@ const refreshLabel = (state: LiveRefreshState) => {
   return 'Waiting for verified live data';
 };
 
-export function OpenTicketsPanel({ mode }: { mode: 'demo' | 'cache' | 'live' }) {
+export function OpenTicketsPanel({ mode, requestedTicketId }: {
+  mode: 'demo' | 'cache' | 'live';
+  requestedTicketId?: string;
+}) {
   const nervous = useNervousSystem();
   const [nowIso, setNowIso] = useState(() => new Date().toISOString());
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -269,7 +272,7 @@ export function OpenTicketsPanel({ mode }: { mode: 'demo' | 'cache' | 'live' }) 
 
       {saveToast ? <p className="mt-2 text-xs text-emerald-200">{saveToast}</p> : null}
 
-      <ReviewedTicketFollow tickets={reviewed} />
+      <ReviewedTicketFollow tickets={reviewed} requestedTicketId={requestedTicketId} />
 
       {tickets.length === 0 && reviewed.length > 0 ? null : tickets.length === 0 ? (
         <div className="mt-3 rounded-lg border border-slate-700 bg-slate-900/60 p-3 text-sm">

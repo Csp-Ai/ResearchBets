@@ -156,3 +156,16 @@ Complete privately scoped fixture storage and a real browser/phone OCR
 walkthrough. Add explicit contract types, quote provenance and verified odds
 provider coverage before enabling prediction-contract and SGP+ tickets for
 canonical X-Ray. No production deployment until the release checklist passes.
+
+## 2026-12-06 Pulse ticket identity hardening
+
+- A new screenshot batch, an explicit new pasted ticket, or replacing the
+  pasted source after saving begins a new ticket. Cropping/retrying the same
+  batch and correcting reviewed rows preserve the original identity. A resume
+  link that references a different ticket cannot silently reopen another draft.
+- Distinct reviewed tickets are retained even when their terms and save times
+  coincide. Pulse opens the requested saved ticket first and reveals the rest
+  of the local list in groups of five, within the existing 20-ticket cap.
+- No provider request, upload, grading, or cross-device sync is added.
+  Legacy tracking paths are outside this change. Live box-score fidelity,
+  cross-project preview access and physical iPhone Safari remain open.

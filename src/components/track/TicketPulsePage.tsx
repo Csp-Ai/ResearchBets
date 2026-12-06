@@ -67,7 +67,7 @@ export function TicketPulsePage() {
         </section>
 
         <section className="border-y border-white/10 py-5">
-          <OpenTicketsPanel mode={mode} />
+          <OpenTicketsPanel mode={mode} requestedTicketId={nervous.ticketId} />
         </section>
 
         <section className="mt-6 flex flex-col gap-4 border-t border-white/10 pt-5 sm:flex-row sm:items-center sm:justify-between">

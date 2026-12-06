@@ -7,12 +7,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import IngestionPage from '@/app/(product)/ingest/page';
 import { renderWithProviders } from '@/src/test-utils/renderWithProviders';
 import { DraftSlipStore } from '@/src/core/slips/draftSlipStore';
+import { listTrackedTickets } from '@/src/core/track/store';
 import { draftSlipToTrackedTicket } from '@/src/core/track/fromDraftSlip';
 
 const push = vi.fn();
+let query = new URLSearchParams();
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push, replace: push }),
-  useSearchParams: () => ({ get: () => null })
+  useSearchParams: () => query
 }));
 vi.mock('@/src/core/pipeline/runSlip', () => ({
   computeLegRisk: vi.fn(() => ({ riskScore: 12, riskBand: 'moderate', factors: ['Line moved 1.0'] })),
@@ -29,6 +31,7 @@ describe('smoke: screenshot/paste review to X-Ray', () => {
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
   beforeEach(() => {
     push.mockReset();
+    query = new URLSearchParams();
     window.localStorage.clear();
     window.sessionStorage.clear();
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('Unexpected request during local import'); }));
@@ -109,6 +112,56 @@ describe('smoke: screenshot/paste review to X-Ray', () => {
     });
     expect(fetch).not.toHaveBeenCalled();
   });
+  it('assigns a new ticket when pasted source text is replaced after a Pulse save', async () => {
+    renderWithProviders(<IngestionPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'Paste ticket' }));
+    for (const line of [49.5, 59.5]) {
+      fireEvent.change(screen.getByPlaceholderText(/paste each leg on a new line/i), {
+        target: { value: 'NFL John Example over ' + line + ' receiving yards -110' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Review extracted ticket' }));
+      const open = await screen.findByRole('button', { name: 'Open Pulse' });
+      fireEvent.change(screen.getByRole('region', { name: 'Leg 1' }).querySelector('select')!, { target: { value: 'NFL' } });
+      fireEvent.click(screen.getByRole('checkbox', { name: /I checked all 1 selections/ }));
+      fireEvent.click(open);
+    }
+    const tickets = listTrackedTickets();
+    expect(tickets).toHaveLength(2);
+    expect(tickets.map(ticket => ticket.legs[0]?.threshold).sort()).toEqual([49.5, 59.5]);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('resumes and amends the saved ticket instead of creating a new one', async () => {
+    const initial = renderWithProviders(<IngestionPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'Paste ticket' }));
+    fireEvent.change(screen.getByPlaceholderText(/paste each leg on a new line/i), {
+      target: { value: 'NFL John Example over 49.5 receiving yards -110' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Review extracted ticket' }));
+    const open = await screen.findByRole('button', { name: 'Open Pulse' });
+    fireEvent.change(screen.getByRole('region', { name: 'Leg 1' }).querySelector('select')!, { target: { value: 'NFL' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: /I checked all 1 selections/ }));
+    fireEvent.click(open);
+    const saved = listTrackedTickets()[0]!;
+    initial.unmount();
+
+    query = new URLSearchParams({ resume: '1', slip_id: saved.slip_id!, trace_id: saved.trace_id! });
+    renderWithProviders(<IngestionPage />);
+    fireEvent.change(await screen.findByRole('spinbutton'), { target: { value: '51.5' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: /I checked all 1 selections/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open Pulse' }));
+    const amended = listTrackedTickets();
+    expect(amended).toHaveLength(1);
+    expect(amended[0]).toMatchObject({ ticketId: saved.ticketId, slip_id: saved.slip_id, trace_id: saved.trace_id, legs: [{ threshold: 51.5 }] });
+
+    cleanup();
+    query = new URLSearchParams({ resume: '1', slip_id: 'different-slip' });
+    renderWithProviders(<IngestionPage />);
+    expect((await screen.findByRole('alert')).textContent).toContain('This draft is no longer available');
+    expect(screen.queryByRole('button', { name: 'Open Pulse' })).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('opens an old slip in Autopsy without opening Pulse or calling a provider', async () => {
     renderWithProviders(<IngestionPage />);
     fireEvent.click(screen.getByRole('button', { name: 'Paste ticket' }));

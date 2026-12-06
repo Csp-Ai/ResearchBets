@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { NflPilotProgress } from './NflPilotProgress';
 import { describeReviewedFollow } from '@/src/core/live/reviewedTicketFollow';
 import type { TrackedTicket } from '@/src/core/track/types';
@@ -14,17 +15,25 @@ function legDescription(leg: TrackedTicket['legs'][number]) {
   return market + ' · ' + (leg.ladder ? leg.threshold + '+' : (leg.direction === 'under' ? 'Under ' : 'Over ') + leg.threshold);
 }
 
-export function ReviewedTicketFollow({ tickets }: { tickets: TrackedTicket[] }) {
+export function ReviewedTicketFollow({ tickets, requestedTicketId }: {
+  tickets: TrackedTicket[];
+  requestedTicketId?: string;
+}) {
+  const [visibleLimit, setVisibleLimit] = useState(5);
+  const requested = tickets.find((ticket) => ticket.ticketId === requestedTicketId);
+  const ordered = requested ? [requested, ...tickets.filter((ticket) => ticket !== requested)] : tickets;
   if (!tickets.length) return null;
   return (
     <section aria-label="Reviewed ticket tracking" className="mt-3 space-y-3">
-      {tickets.slice(0, 5).map((ticket, index) => {
+      {ordered.slice(0, visibleLimit).map((ticket) => {
         // The existing NFL progress feed does not attest to imported market
         // identity or official grade. Do not promote its heuristics to evidence.
         const follow = describeReviewedFollow(ticket);
         return (
           <article className="row-shell space-y-2" key={ticket.ticketId}>
-            <h3 className="text-sm font-semibold">Reviewed ticket {index + 1}</h3>
+            <h3 className="text-sm font-semibold">
+              {ticket === requested ? 'Selected reviewed ticket' : 'Reviewed ticket ' + (tickets.indexOf(ticket) + 1)}
+            </h3>
             <p className="text-sm font-semibold text-amber-100">{follow.headline === 'Ticket status unknown' ? 'Ticket settlement unknown' : follow.headline}</p>
             <p className="text-xs text-slate-300">Saved in this browser. Supported NFL legs can check player progress below. A game stat is not a sportsbook grade.</p>
             <ol className="space-y-1 text-xs">
@@ -40,6 +49,10 @@ export function ReviewedTicketFollow({ tickets }: { tickets: TrackedTicket[] }) 
           </article>
         );
       })}
+      {visibleLimit < ordered.length ? (
+        <button type="button" className="min-h-11 rounded border border-white/20 px-3 text-sm"
+          onClick={() => setVisibleLimit((limit) => limit + 5)}>Show more saved tickets</button>
+      ) : null}
     </section>
   );
 }
