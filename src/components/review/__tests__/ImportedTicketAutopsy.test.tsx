@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import { ImportedTicketAutopsy } from '../ImportedTicketAutopsy';
 import { summarizeImportedAutopsy } from '@/src/core/review/importedAutopsy';
+import { findLocalAutopsy, LOCAL_AUTOPSY_KEY, reopenLocalAutopsy } from '@/src/core/review/localAutopsyStore';
 import type { ConfirmedIngestionLeg, DraftSlipIngestion } from '@/src/core/slips/draftSlipStore';
 
 const leg = (id: string, player: string, marketType: string, threshold: number, options: Partial<ConfirmedIngestionLeg> = {}): ConfirmedIngestionLeg => ({
@@ -20,7 +21,7 @@ const ingestion: DraftSlipIngestion = {
     leg('3', 'Example Tight End', 'receiving_yards', 25.5, { direction: 'under', ladder: false }),
   ],
 };
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.localStorage.clear(); });
 
 it('records misses and injury coverage separately without inferring a payout or writing history', () => {
   const network = vi.fn();
@@ -49,4 +50,34 @@ it('keeps partial or duplicate approved legs out of automatic grade calculations
   render(<ImportedTicketAutopsy ingestion={partial} />);
   expect(screen.getByText(/Partial ticket/)).toBeTruthy();
   expect(screen.getByText(/not proof the ticket won/)).toBeTruthy();
+});
+
+
+it('explicitly saves only local user marks and reopens them after the draft is gone', async () => {
+  const identity = { slip_id: 'fixture-slip', trace_id: 'fixture-trace' };
+  const candidate = { ...ingestion, rawExtractedText: 'RAW-ACCOUNT-CANARY', sourceArtifactId: 'ARTIFACT-CANARY' };
+  const network = vi.fn();
+  vi.stubGlobal('fetch', network);
+  const first = render(<ImportedTicketAutopsy ingestion={candidate} identity={identity} />);
+  fireEvent.change(screen.getByRole('combobox', { name: /Example Receiver.*3\+/i }), { target: { value: 'injury_covered' } });
+  expect(localStorage.getItem(LOCAL_AUTOPSY_KEY)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Save review on this device' }));
+  expect(screen.getByRole('status').textContent).toContain('not verified grades');
+  const raw = localStorage.getItem(LOCAL_AUTOPSY_KEY)!;
+  expect(raw).not.toMatch(/CANARY|rawExtractedText|sourceArtifactId|payout/);
+  expect(JSON.parse(raw)[0]?.authority).toBe('user_reported');
+  expect(findLocalAutopsy({ ...identity, trace_id: 'wrong' })).toBeUndefined();
+  first.unmount();
+
+  const saved = findLocalAutopsy(identity)!;
+  const reopened = reopenLocalAutopsy(saved);
+  const second = render(<ImportedTicketAutopsy ingestion={reopened} identity={identity} />);
+  expect(await screen.findByText(/0 marked hit.*1 injury covered.*2 unknown/)).toBeTruthy();
+  second.unmount();
+
+  const corrected = { ...candidate, confirmedLegs: candidate.confirmedLegs.map(leg =>
+    leg.legId === '2' ? { ...leg, threshold: 4 } : leg) };
+  render(<ImportedTicketAutopsy ingestion={corrected} identity={identity} />);
+  expect(screen.getByText(/0 injury covered.*3 unknown/)).toBeTruthy();
+  expect(network).not.toHaveBeenCalled();
 });
