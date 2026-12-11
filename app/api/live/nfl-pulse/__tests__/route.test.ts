@@ -18,7 +18,7 @@ it('cannot call a provider in production even when the feature flag is enabled',
   expect(provider).not.toHaveBeenCalled();
 });
 
-it('verifies the chosen game and fresh player stat against provider fixtures with no grade', async () => {
+it('verifies the chosen game and returns a labeled provider sample with no threshold or grade', async () => {
   vi.useFakeTimers(); vi.setSystemTime(new Date('2026-12-06T23:00:00Z'));
   vi.stubEnv('VERCEL_ENV', 'preview'); vi.stubEnv('PULSE_NFL_PILOT_LIVE', '1');
   vi.stubEnv('SPORTSDATA_API_KEY', 'fixture');
@@ -33,7 +33,10 @@ it('verifies the chosen game and fresh player stat against provider fixtures wit
   const schedule = await GET(new Request(path + '?date=' + game.date));
   expect(await schedule.json()).toEqual({ games: [game] });
   const report = await post(input);
-  expect(await report.json()).toMatchObject({ state: 'active', yards: 42, needed: 8 });
+  const observation = await report.json();
+  expect(observation).toMatchObject({ state: 'active', yards: 42, verification: 'provider_reported' });
+  expect(observation).not.toHaveProperty('needed');
+  expect(observation).not.toHaveProperty('grade');
   expect(await (await post({ ...input, game: { ...game, away: 'SF' } })).json()).toEqual({ state: 'unknown', reason: 'event' });
   expect((await post({ ...input, rawText: 'must-not-leave' })).status).toBe(400);
   expect(provider).toHaveBeenCalledTimes(2);
